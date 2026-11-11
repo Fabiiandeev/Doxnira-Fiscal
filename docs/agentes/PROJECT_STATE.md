@@ -17,11 +17,12 @@ Estados: `BACKLOG` → `ATRIBUÍDA` → `EM_EXECUÇÃO` → `EM_REVISÃO` → `E
 
 | ID | Tarefa | Responsável | Estado Atual | Dependências | Gates Validados |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **TSK-00** | Aprovação da Fase 0 e Diagnóstico pelo Cliente | Orquestrador / Cliente | `EM_EXECUÇÃO` | Nenhuma | N/A |
-| **TSK-01** | Inicialização do Git e higienização de lockfiles | DevOps | `BACKLOG` | TSK-00 aprovada | N/A |
-| **TSK-02** | Instalação de dependências e baseline de gates | QA / DevOps | `BACKLOG` | TSK-01 | N/A |
-| **TSK-03** | Conclusão da Landing Fullstack (Front + Testes) | Frontend / Backend | `BACKLOG` | TSK-02 | N/A |
-| **TSK-04** | FiscalPay Sprint 01 (API de consulta) | Backend | `BACKLOG` | TSK-02 | N/A |
+| **TSK-00** | Aprovação da Fase 0 e Diagnóstico pelo Cliente | Orquestrador / Cliente | `CONCLUÍDA` | Nenhuma | N/A |
+| **TSK-01** | Inicialização do Git e higienização de lockfiles | DevOps | `CONCLUÍDA` | TSK-00 aprovada | Gate: commit baseline 7457a7e |
+| **TSK-02** | Instalação de dependências e baseline de gates | QA / DevOps | `CONCLUÍDA` | TSK-01 | Gate: pnpm install, prisma generate, lint 0, testes 2/2 |
+| **TSK-03** | Piloto Marco 1 — teste unitário de healthcheck (OS #001) | Backend / Orquestrador | `CONCLUÍDA` | TSK-02 | Gates: Code Reviewer APROVADO, QA APROVADO |
+| **TSK-04** | Conclusão da Landing Fullstack (Front + Testes) | Frontend / Backend | `BACKLOG` | TSK-02 | N/A |
+| **TSK-05** | FiscalPay Sprint 01 (API de consulta) | Backend | `BACKLOG` | TSK-02 | N/A |
 
 ---
 
