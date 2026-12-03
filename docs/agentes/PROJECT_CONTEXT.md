@@ -47,3 +47,18 @@ Criado em 2026-11-10 (Fase 0).
 - CT-e: URLs de integração vazias (não implementado).
 - Supabase: clients prontos no web, sem uso atual.
 - Redis: BullMQ para sync (desabilitado no CI).
+
+## Grafo do código (CodeGraph)
+- **Data da instalação/indexação**: 2026-12-02
+- **Pacote verificado**: `@colbymchenry/codegraph` v1.6.7 (`github.com/colbymchenry/codegraph`, licença MIT)
+- **Comandos usados**:
+  - `npm i -g @colbymchenry/codegraph`
+  - `codegraph telemetry off` (telemetria desativada e buffer limpo)
+  - `codegraph init --local-only -y` (índice local em `.codegraph/`, fora do Git e listado em `.gitignore`)
+- **Estatísticas do índice**: 608 arquivos (`tsx`: 241, `javascript`: 207, `typescript`: 153, `yaml`: 7), 8.346 nós, 22.195 arestas, 415 rotas (24,33 MB em SQLite WAL local).
+- **Exclusões**: respeita `.gitignore` (inclui `.env`, `.env.local`, `.env.*`, `.env.docker`, `apps/api-js/.env.test`, `node_modules`, `.next`, `coverage`, `.codegraph/`).
+- **Agentes MCP configurados**:
+  - **OpenCode (local no projeto)**: `codegraph install --target=opencode --location=local --no-permissions -y` → gerou `opencode.jsonc` e `AGENTS.md` na raiz do projeto.
+  - **Antigravity (global)**: `codegraph install --target=antigravity --location=global --no-permissions -y` → atualizou `~/.gemini/config/mcp_config.json` (reiniciar o Antigravity para ativar o MCP).
+  - **OpenBot (MCP)**: conectado e testado via STDIO com `/home/fabian/.local/bin/codegraph-mcp` (sem argumentos, `CODEGRAPH_TELEMETRY=0` embutido, `codegraph_explore` ativa).
+- **Validação**: 2 consultas testadas e conferidas no código (`apiFetch` em `apps/web/lib/api.ts:158` e `requireCompanyAccess` em `apps/api-js/src/middlewares/company-access.middleware.js:5`).

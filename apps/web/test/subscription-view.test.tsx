@@ -35,10 +35,10 @@ vi.mock("@/components/providers/company-provider", () => ({
 
 const price = (id: string, billingCycle: "MONTHLY" | "ANNUAL", amountCents: number) => ({ id, billingCycle, amountCents, currency: "BRL", discountPercentage: null });
 const plans: SubscriptionPlan[] = [
-  { id: "starter", code: "STARTER", name: "Starter + Portal Contábil", description: "Para começar", displayOrder: 1, features: { "documents.monthly.limit": 100, "api.access": false }, prices: [price("s-m", "MONTHLY", 4990), price("s-a", "ANNUAL", 49920)] },
-  { id: "professional", code: "PROFESSIONAL", name: "Professional + Portal Contábil", description: "Para crescer", displayOrder: 2, features: { "documents.monthly.limit": 500, "api.access": true }, prices: [price("p-m", "MONTHLY", 9990), price("p-a", "ANNUAL", 99920)] },
-  { id: "business", code: "BUSINESS", name: "Business + Portal Contábil", description: "Mais automação", displayOrder: 3, features: { "documents.monthly.limit": 1000, "api.access": true }, prices: [price("b-m", "MONTHLY", 19990), price("b-a", "ANNUAL", 199920)] },
-  { id: "company", code: "COMPANY", name: "Empresa + Portal Contábil", description: "Operação avançada", displayOrder: 4, features: { "documents.monthly.limit": 5000, "api.access": true }, prices: [price("c-m", "MONTHLY", 39990), price("c-a", "ANNUAL", 399920)] },
+  { id: "starter", code: "STARTER", name: "Starter + Portal Contábil", description: "Para começar", displayOrder: 1, features: { "documents.monthly.limit": 100, "xml.retention.months": 12, "api.requests.monthly.limit": null, "webhook.endpoints.limit": null, "nfe.emission": true, "api.access": false, "webhooks.access": false }, prices: [price("s-m", "MONTHLY", 4990), price("s-a", "ANNUAL", 49920)] },
+  { id: "professional", code: "PROFESSIONAL", name: "Professional + Portal Contábil", description: "Para crescer", displayOrder: 2, features: { "documents.monthly.limit": 500, "xml.retention.months": 60, "api.requests.monthly.limit": null, "webhook.endpoints.limit": null, "nfe.emission": true, "api.access": false, "webhooks.access": false }, prices: [price("p-m", "MONTHLY", 9990), price("p-a", "ANNUAL", 99920)] },
+  { id: "business", code: "BUSINESS", name: "Business + Portal Contábil", description: "Mais automação", displayOrder: 3, features: { "documents.monthly.limit": 1000, "xml.retention.months": 120, "api.requests.monthly.limit": null, "webhook.endpoints.limit": null, "nfe.emission": true, "api.access": true, "webhooks.access": true }, prices: [price("b-m", "MONTHLY", 19990), price("b-a", "ANNUAL", 199920)] },
+  { id: "company", code: "COMPANY", name: "Empresa + Portal Contábil", description: "Operação avançada", displayOrder: 4, features: { "documents.monthly.limit": 5000, "xml.retention.months": 120, "api.requests.monthly.limit": null, "webhook.endpoints.limit": null, "nfe.emission": true, "api.access": true, "webhooks.access": true }, prices: [price("c-m", "MONTHLY", 39990), price("c-a", "ANNUAL", 399920)] },
 ];
 
 const context: SubscriptionContext = {
@@ -79,6 +79,12 @@ describe("página de assinatura", () => {
     expect(screen.getByText("Próximo do limite")).toBeInTheDocument();
     expect(screen.getByText("Ilimitado")).toBeInTheDocument();
     expect(screen.getByText("Empresa + Portal Contábil")).toBeInTheDocument();
+    expect(screen.getByText("Retenção de XML: 12 meses")).toBeInTheDocument();
+    expect(screen.getAllByText("Requisições de API por mês: Não incluso").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Requisições de API por mês: Ilimitado").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Endpoints de webhook: Não incluso").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Endpoints de webhook: Ilimitado").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Emissão de NF-e: Incluído").length).toBeGreaterThan(0);
   });
 
   it("alterna preços mensais e anuais", async () => {

@@ -26,15 +26,21 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getCompanyId } from "@/lib/api";
 import { getDashboard } from "@/lib/services/dashboard-service";
-import { formatCurrency, formatDate, maskCnpj } from "@/lib/utils";
+import { formatCurrency, formatDate, maskCnpj, normalizePtBrText } from "@/lib/utils";
 
-const pendingLabels: Record<string, string> = {
+export const pendingLabels: Record<string, string> = {
   FULL_XML_MISSING: "XMLs de entrada faltando",
   DOCUMENT_REJECTED: "Notas rejeitadas",
   CERTIFICATE_EXPIRING: "Certificados vencendo",
   PRODUCT_NCM_MISSING: "Produtos sem NCM",
   TAX_RULE_MISSING: "Regras tributárias ausentes",
   CTE_WITHOUT_NFE: "CT-e sem NF-e vinculada",
+  cancelled: "NF-e canceladas",
+  certificate: "Certificado digital pendente",
+  summary: "XML completo pendente",
+  new_supplier: "Novos fornecedores",
+  "new supplier": "Novos fornecedores",
+  sync: "Sincronização pendente",
 };
 
 export function DashboardView() {
@@ -103,7 +109,7 @@ export function DashboardView() {
         <Card className="p-4 2xl:col-span-3"><h2 className="text-xs font-extrabold">Empresas por status de fechamento</h2><ClosingStatusDonut ready={portfolio.kpis.ready} pending={portfolio.kpis.pending} total={portfolio.kpis.companies} /></Card>
         <Card className="overflow-hidden 2xl:col-span-5">
           <SectionTitle title="Alertas importantes" href="/alerts" />
-          <div>{alerts.length ? alerts.map((alert) => <Link key={alert.id} href={alert.fiscalDocumentId ? `/documents/${alert.fiscalDocumentId}` : "/alerts"} className="flex items-start gap-3 border-t border-line px-4 py-3 first:border-0"><AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${alert.severity === "high" ? "text-red-500" : "text-amber-500"}`} /><span className="flex-1 text-[10px]"><strong>{alert.title}</strong><span className="mt-0.5 block text-subtle">{alert.message}</span></span><span className="text-[8px] text-subtle">{formatDate(alert.createdAt, true)}</span></Link>) : <p className="p-8 text-center text-xs text-subtle">Nenhum alerta importante.</p>}</div>
+          <div>{alerts.length ? alerts.map((alert) => <Link key={alert.id} href={alert.fiscalDocumentId ? `/documents/${alert.fiscalDocumentId}` : "/alerts"} className="flex items-start gap-3 border-t border-line px-4 py-3 first:border-0"><AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${alert.severity === "high" ? "text-red-500" : "text-amber-500"}`} /><span className="flex-1 text-[10px]"><strong>{normalizePtBrText(alert.title)}</strong><span className="mt-0.5 block text-subtle">{normalizePtBrText(alert.message)}</span></span><span className="text-[8px] text-subtle">{formatDate(alert.createdAt, true)}</span></Link>) : <p className="p-8 text-center text-xs text-subtle">Nenhum alerta importante.</p>}</div>
           <div className="grid grid-cols-2 gap-px border-t border-line bg-line"><SummaryMini icon={FileCheck2} label="NF-e entrada" value={`${fiscal.inbound.count} · ${formatCurrency(fiscal.inbound.total)}`} /><SummaryMini icon={FileText} label="NF-e saída" value={`${fiscal.outbound.count} · ${formatCurrency(fiscal.outbound.total)}`} /><SummaryMini icon={Truck} label="CT-e entrada" value={`${fiscal.cteInbound.count} · ${formatCurrency(fiscal.cteInbound.total)}`} /><SummaryMini icon={Truck} label="CT-e saída" value={`${fiscal.cteOutbound.count} · ${formatCurrency(fiscal.cteOutbound.total)}`} /></div>
         </Card>
       </div>

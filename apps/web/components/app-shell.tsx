@@ -214,6 +214,52 @@ const ALL_NAV_ITEMS = navGroups.flatMap((group) => group.items);
 
 const OPEN_GROUP_KEY = "ns-sidebar-open-group";
 
+export function isNavItemActive(pathname: string | null, href: string): boolean {
+  if (!pathname) return false;
+  if (href === "/monthly-closing") {
+    return (
+      pathname === "/monthly-closing" ||
+      pathname === "/reports/monthly-closing" ||
+      pathname === "/fechamento-fiscal" ||
+      pathname.startsWith("/monthly-closing/") ||
+      pathname.startsWith("/reports/monthly-closing/") ||
+      pathname.startsWith("/fechamento-fiscal/")
+    );
+  }
+  return pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));
+}
+
+export const BREADCRUMB_LABELS: Record<string, string> = {
+  documents: "Documentos",
+  incoming: "NF-e Entrada",
+  outgoing: "NF-e Saída",
+  alerts: "Alertas",
+  settings: "Configurações",
+  subscription: "Planos e assinatura",
+  fiscal: "Fiscal",
+  integrations: "Integrações",
+  reports: "Relatórios",
+  accounting: "Contábil",
+  "monthly-closing": "Fechamento Fiscal",
+  "fechamento-fiscal": "Fechamento Fiscal",
+  companies: "Empresas",
+  customers: "Clientes",
+  clients: "Clientes",
+  products: "Produtos",
+  services: "Serviços",
+  users: "Usuários",
+  certificate: "Certificado",
+  manifestations: "Manifestação",
+  sync: "Sincronização",
+  edit: "Editar",
+  new: "Novo",
+};
+
+export function resolveBreadcrumbLabel(segment: string, href?: string): string {
+  const item = href ? ALL_NAV_ITEMS.find((navItem) => navItem.href === href) : undefined;
+  return item?.label ?? BREADCRUMB_LABELS[segment] ?? formatSegment(segment);
+}
+
 function SidebarContent({
   onNavigate,
   documentCount,
@@ -247,7 +293,7 @@ function SidebarContent({
     for (const group of navGroups) {
       if (SINGLE_ITEM_GROUPS.has(group.id)) continue;
       for (const item of group.items) {
-        if (pathname === item.href || (item.href !== "/dashboard" && pathname?.startsWith(`${item.href}/`))) {
+        if (isNavItemActive(pathname, item.href)) {
           setOpenGroup((prev) => (prev === group.id ? prev : group.id));
           return;
         }
@@ -276,17 +322,18 @@ function SidebarContent({
                 : item.href === "/alerts"
                   ? alertCount
                   : item.badge;
-            const isActive =
-              pathname === item.href ||
-              (item.href !== "/dashboard" && pathname?.startsWith(`${item.href}/`));
+            const isActive = isNavItemActive(pathname, item.href);
             const Icon = item.icon;
             return (
               <Link
                 key={group.id}
                 href={item.href}
-                onClick={onNavigate}
+                onClick={(event) => {
+                  (event.currentTarget as HTMLAnchorElement).blur();
+                  onNavigate?.();
+                }}
                 className={cn(
-                  "flex h-10 items-center gap-3 rounded-xl px-3 text-[12px] font-bold transition",
+                  "flex h-10 items-center gap-3 rounded-xl px-3 text-[12px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/20",
                   isActive
                     ? "bg-lime text-ink shadow-sm"
                     : "text-subtle hover:bg-surface hover:text-ink",
@@ -308,11 +355,7 @@ function SidebarContent({
             );
           }
 
-          const hasActiveChild = visibleItems.some(
-            (item) =>
-              pathname === item.href ||
-              (item.href !== "/dashboard" && pathname?.startsWith(`${item.href}/`)),
-          );
+          const hasActiveChild = visibleItems.some((item) => isNavItemActive(pathname, item.href));
 
           return (
             <div key={group.id} className="mt-1">
@@ -320,7 +363,7 @@ function SidebarContent({
                 type="button"
                 onClick={() => toggleGroup(group.id)}
                 className={cn(
-                  "flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[12px] font-bold transition",
+                  "flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[12px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/20",
                   hasActiveChild
                     ? "text-ink"
                     : "text-subtle hover:bg-surface hover:text-ink",
@@ -338,7 +381,7 @@ function SidebarContent({
               <div
                 className={cn(
                   "overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out",
-                  isOpen ? "max-h-[600px] opacity-100" : "max-h-0 opacity-0",
+                  isOpen ? "max-h-[600px] opacity-100" : "pointer-events-none max-h-0 opacity-0",
                 )}
               >
                 <div className="space-y-0.5 pb-1 pl-4">
@@ -349,17 +392,18 @@ function SidebarContent({
                         : item.href === "/alerts"
                           ? alertCount
                           : item.badge;
-                    const isActive =
-                      pathname === item.href ||
-                      (item.href !== "/dashboard" && pathname?.startsWith(`${item.href}/`));
+                    const isActive = isNavItemActive(pathname, item.href);
                     const Icon = item.icon;
                     return (
                       <Link
                         key={`${group.id}-${item.href}-${index}`}
                         href={item.href}
-                        onClick={onNavigate}
+                        onClick={(event) => {
+                          (event.currentTarget as HTMLAnchorElement).blur();
+                          onNavigate?.();
+                        }}
                         className={cn(
-                          "flex h-9 items-center gap-2.5 rounded-lg px-3 text-[11px] font-semibold transition",
+                          "flex h-9 items-center gap-2.5 rounded-lg px-3 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/20",
                           isActive
                             ? "bg-lime text-ink shadow-sm"
                             : "text-subtle hover:bg-surface hover:text-ink",
@@ -603,30 +647,37 @@ function Breadcrumbs() {
 
   if (segments.length === 0) return null;
 
+  const isDashboardRoot = segments.length === 1 && segments[0] === "dashboard";
+
   return (
     <div className="border-b border-line bg-white px-4 py-3 md:px-5">
       <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-        <Link href="/dashboard" className="text-subtle hover:text-ink">
-          Dashboard
-        </Link>
-        {segments.map((segment, index) => {
-          const href = `/${segments.slice(0, index + 1).join("/")}`;
-          const item = ALL_NAV_ITEMS.find((navItem) => navItem.href === href);
-          const isLast = index === segments.length - 1;
+        {isDashboardRoot ? (
+          <span className="text-ink">Dashboard</span>
+        ) : (
+          <Link href="/dashboard" className="text-subtle hover:text-ink">
+            Dashboard
+          </Link>
+        )}
+        {!isDashboardRoot &&
+          segments.map((segment, index) => {
+            const href = `/${segments.slice(0, index + 1).join("/")}`;
+            const label = resolveBreadcrumbLabel(segment, href);
+            const isLast = index === segments.length - 1;
 
-          return (
-            <span key={href} className="flex items-center gap-2">
-              <span className="text-subtle">/</span>
-              {isLast ? (
-                <span className="text-ink">{item?.label ?? formatSegment(segment)}</span>
-              ) : (
-                <Link href={href} className="text-subtle hover:text-ink">
-                  {item?.label ?? formatSegment(segment)}
-                </Link>
-              )}
-            </span>
-          );
-        })}
+            return (
+              <span key={href} className="flex items-center gap-2">
+                <span className="text-subtle">/</span>
+                {isLast ? (
+                  <span className="text-ink">{label}</span>
+                ) : (
+                  <Link href={href} className="text-subtle hover:text-ink">
+                    {label}
+                  </Link>
+                )}
+              </span>
+            );
+          })}
       </nav>
     </div>
   );

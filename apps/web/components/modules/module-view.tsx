@@ -37,7 +37,7 @@ import {
 import { searchDocuments } from "@/lib/services/fiscal-service";
 import { getPreferences, savePreferences } from "@/lib/services/preference-service";
 import { saveTaxSettings } from "@/lib/services/tax-service";
-import { formatCurrency, formatDate, maskCnpj } from "@/lib/utils";
+import { formatCurrency, formatDate, maskCnpj, normalizePtBrText } from "@/lib/utils";
 
 export type ModuleName =
   | "companies"
@@ -275,6 +275,15 @@ function ManifestationsModule() {
   );
 }
 
+export const alertSeverityLabels: Record<string, string> = {
+  high: "Alta",
+  medium: "Média",
+  low: "Baixa",
+  HIGH: "Alta",
+  MEDIUM: "Média",
+  LOW: "Baixa",
+};
+
 function AlertsModule() {
   const companyId = getCompanyId();
   const queryClient = useQueryClient();
@@ -289,7 +298,7 @@ function AlertsModule() {
       <div className="flex gap-2 border-b border-line p-4">{["", "open", "resolved"].map((value) => <Button key={value || "all"} variant={status === value ? "default" : "outline"} size="sm" onClick={() => setStatus(value)}>{value === "" ? "Todos" : value === "open" ? "Abertos" : "Resolvidos"}</Button>)}</div>
       {(query.data?.data || []).map((alert) => (
         <div key={alert.id} className="flex flex-col gap-3 border-t border-line px-5 py-4 first:border-0 md:flex-row md:items-center">
-          <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><Badge variant={alert.severity === "high" ? "danger" : alert.severity === "medium" ? "warning" : "neutral"}>{alert.severity}</Badge><p className="text-xs font-extrabold">{alert.title}</p></div><p className="mt-2 text-[10px] text-subtle">{alert.message}</p></div>
+          <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><Badge variant={alert.severity === "high" ? "danger" : alert.severity === "medium" ? "warning" : "neutral"}>{alertSeverityLabels[alert.severity] ?? alert.severity}</Badge><p className="text-xs font-extrabold">{normalizePtBrText(alert.title)}</p></div><p className="mt-2 text-[10px] text-subtle">{normalizePtBrText(alert.message)}</p></div>
           <div className="flex gap-2">{alert.fiscalDocumentId && <Button asChild variant="ghost" size="sm"><Link href={`/documents/${alert.fiscalDocumentId}`}>Abrir nota</Link></Button>}{!alert.readAt && <Button variant="outline" size="sm" onClick={() => action.mutate({ id: alert.id, action: "read" })}>Ler</Button>}<Button variant={alert.status === "resolved" ? "outline" : "lime"} size="sm" onClick={() => action.mutate({ id: alert.id, action: alert.status === "resolved" ? "reopen" : "resolve" })}>{alert.status === "resolved" ? "Reabrir" : "Resolver"}</Button></div>
         </div>
       ))}

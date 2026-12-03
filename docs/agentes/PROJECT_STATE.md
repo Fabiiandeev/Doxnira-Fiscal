@@ -1,11 +1,11 @@
 # PROJECT_STATE.md — Doxnira Fiscal
 
-Estado operacional e memória viva do projeto. Só o Orquestrador edita. Atualizado em 2026-11-10.
+Estado operacional e memória viva do projeto. Só o Orquestrador edita. Atualizado em 2026-12-03.
 
 ---
 
 ## 1. Modo Continuidade e Monitoramento de Modelos
-- **Modelo ativo**: Gemini 3.8 Flash (ou Claude 3.5 Sonnet / conforme ambiente)
+- **Modelo ativo**: Gemini 4 Carbon / Antigravity (`agy acp`) + `nvidia/z-ai/glm-5.3-flash` no OpenBot
 - **Faixa de consumo**: `< 70%` (Operação Normal)
 - **Horário previsto de reset**: Diário / N/A
 - **Agentes pausados / Checkpoints ativos**: Nenhum no momento (pilha vazia)
@@ -23,11 +23,15 @@ Estados: `BACKLOG` → `ATRIBUÍDA` → `EM_EXECUÇÃO` → `EM_REVISÃO` → `E
 | **TSK-03** | Piloto Marco 1 — teste unitário de healthcheck (OS #001) | Backend / Orquestrador | `CONCLUÍDA` | TSK-02 | Gates: Code Reviewer APROVADO, QA APROVADO |
 | **TSK-04** | Conclusão da Landing Fullstack (Front + Testes) | Frontend / Backend | `BACKLOG` | TSK-02 | N/A |
 | **TSK-05** | FiscalPay Sprint 01 (API de consulta) | Backend | `BACKLOG` | TSK-02 | N/A |
+| **TSK-06** | Correção export nomeado `mdfeRouter` em `mdfe.routes.js` | Backend / Orquestrador | `CONCLUÍDA` | TSK-02 | Gate: API 54/54, Web 30/30 Vitest, lint 0, typecheck 0 |
+| **TSK-07** | OS #002 / #003 / #004 — Correções de UI/UX, tradução pt-BR, acentuação e planos em `apps/web` | Frontend → Code Reviewer → QA → Caçador de Bugs | `CONCLUÍDA` | TSK-06 | Code Reviewer APROVADO; QA APROVADO (Vitest 36/36, typecheck 0, lint 0); Caçador de Bugs LIMPO em `http://localhost:3000` |
+| **TSK-08** | Alinhamento de banco `test:e2e` (`incoming-nfe.e2e.test.js` exige `ns_fiscal_cloud_test` em `DATABASE_URL_TEST` vs `ns_fiscal_test` no `.env.test`) | Backend / QA / DevOps | `BACKLOG` | TSK-06 | Pendente |
+| **TSK-09** | Criação e integração do `dev-implementer-agent` (`agents/dev_implementer/` + `orchestrator.py`, dupla com `fiscal-auditor-agent` via NVIDIA) | Backend → Code Reviewer → QA | `CONCLUÍDA` | TSK-02 | Code Reviewer APROVADO; QA APROVADO (13/13 unittest: 7 `dev_implementer` + 6 `fiscal_auditor`; `orchestrator.py --list` OK) |
 
 ---
 
 ## 3. Caça de Bugs e Estabilidade (Fluxo G)
-- **Última varredura do Caçador de Bugs**: Baseline da Fase 0 (sem execução dinâmica por falta de `node_modules`).
+- **Última varredura do Caçador de Bugs**: 2026-12-03 — **RELATÓRIO LIMPO** em dev local (`http://localhost:3000`) para TSK-07 (`/dashboard`, `/documents/incoming`, `/monthly-closing`, `/fechamento-fiscal`, `/reports/monthly-closing`, `/alerts`, `/settings/subscription`; zero regressões e zero erros de console).
 - **Bugs Críticos/Altos abertos**: 0
 - **Bugs Médios/Baixos abertos**: 0 (dívidas mapeadas abaixo)
 - **Pilha de Checkpoints por interrupção**: Vazia
@@ -45,12 +49,10 @@ Estados: `BACKLOG` → `ATRIBUÍDA` → `EM_EXECUÇÃO` → `EM_REVISÃO` → `E
 ---
 
 ## 5. Dívida Técnica e Riscos Priorizados
-- **CRÍTICO**: Ausência de controle de versão Git no diretório de trabalho.
-- **ALTO**: Lockfiles conflitantes (`pnpm-lock.yaml` vs `package-lock.json`).
-- **ALTO**: Drift em documentações históricas (menções a NestJS/Chakra UI).
+- **MÉDIO**: Pendência `test:e2e` — `apps/api-js/test/e2e/incoming-nfe.e2e.test.js` exige `DATABASE_URL_TEST` contendo `ns_fiscal_cloud_test`, enquanto `apps/api-js/.env.test` define `DATABASE_URL_TEST` com `ns_fiscal_test` (registrado no backlog como **TSK-08**).
 - **MÉDIO**: Sessão de `dev-login` via query param (risco de vazamento em logs em staging/dev).
 - **MÉDIO**: Código de Supabase remanescente/morto.
-- **MÉDIO**: Ausência de execução recente de testes locais (`node_modules` ausente).
+- **ALTO**: Drift em documentações históricas (menções a NestJS/Chakra UI).
 
 ---
 

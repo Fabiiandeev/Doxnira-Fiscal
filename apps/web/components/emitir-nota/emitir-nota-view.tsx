@@ -1650,21 +1650,21 @@ function DadosPage({
               )}
             </Panel>
 
-            <Panel title="Identificacao">
+            <Panel title="Identificação">
               <div className="grid gap-3 md:grid-cols-3">
-                <Field label="Serie" required>
+                <Field label="Série" required>
                   <Control value={String(note.serie || "")} readOnly />
                 </Field>
-                <Field label="Numero" required>
+                <Field label="Número" required>
                   <Control value={note.numero ? String(note.numero).padStart(9, "0") : ""} readOnly />
                 </Field>
-                <Field label="Data de Emissao" required>
+                <Field label="Data de Emissão" required>
                   <Control value={formatDateDisplay(note.dataEmissao)} icon={Calendar} readOnly />
                 </Field>
-                <Field label="Data de Saida/Entrada">
+                <Field label="Data de Saída/Entrada">
                   <Control value={formatDateDisplay(note.dataSaida)} icon={Calendar} readOnly />
                 </Field>
-                <Field label="Hora de Saida">
+                <Field label="Hora de Saída">
                   <Control value={note.horaSaida || ""} readOnly />
                 </Field>
                 <Field label="Tipo do Documento" required>
@@ -2466,12 +2466,12 @@ function ReviewPage({
   const validation = note.validations?.[0] || null;
   const issues = validation?.issues || [];
   const summaryRows: Row[] = [
-    { label: "Status do rascunho", value: note.status === "PRONTA_TRANSMISSAO" ? "Pronto para transmissao" : statusLabel(note.status) },
+    { label: "Status do rascunho", value: note.status === "PRONTA_TRANSMISSAO" ? "Pronto para transmissão" : statusLabel(note.status) },
     { label: "Modelo", value: "55 - NF-e" },
-    { label: "Serie / Numero", value: `${note.serie || "—"} / ${note.numero ? String(note.numero).padStart(9, "0") : "Rascunho"}` },
-    { label: "Destinatario", value: note.destinatarioNome || "Nao informado" },
+    { label: "Série / Número", value: `${note.serie || "—"} / ${note.numero ? String(note.numero).padStart(9, "0") : "Rascunho"}` },
+    { label: "Destinatário", value: note.destinatarioNome || "Não informado" },
     { label: "Itens", value: String(note.items?.length || 0) },
-    { label: "Ultima validacao", value: validation ? formatDateTimeDisplay(validation.validatedAt) || "Registrada" : "Ainda nao validado" },
+    { label: "Última validação", value: validation ? formatDateTimeDisplay(validation.validatedAt) || "Registrada" : "Ainda não validado" },
     { label: "Valor total", value: formatCurrency(note.totals?.valorTotal), strong: true, green: true },
   ];
 
@@ -2497,7 +2497,7 @@ function ReviewPage({
               dense
             >
               <div className="grid gap-3 sm:grid-cols-2">
-                <MiniStat label="Pode transmitir" value={validation?.canTransmit ? "Sim" : "Nao"} tone={validation?.canTransmit ? "success" : "danger"} />
+                <MiniStat label="Pode transmitir" value={validation?.canTransmit ? "Sim" : "Não"} tone={validation?.canTransmit ? "success" : "danger"} />
                 <MiniStat label="Score" value={validation ? `${validation.score}/100` : "—"} tone={validation && validation.score >= 80 ? "success" : validation && validation.score >= 50 ? "warning" : "danger"} />
                 <MiniStat label="Erros" value={validation ? String(validation.errorCount) : "—"} tone={validation && validation.errorCount > 0 ? "danger" : "success"} />
                 <MiniStat label="Alertas" value={validation ? String(validation.alertCount) : "—"} tone={validation && validation.alertCount > 0 ? "warning" : "success"} />
