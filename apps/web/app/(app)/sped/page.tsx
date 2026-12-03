@@ -13,7 +13,7 @@ export default function SpedPage() {
       icon={FileBarChart}
       statusLabel="Estrutura base"
       statusVariant="warning"
-      primaryAction={{ label: "Ver fechamento fiscal", href: "/fechamento-fiscal" }}
+      primaryAction={{ label: "Abrir Exportações Fiscais (SPED / PVA)", href: "/accountant/fiscal-exports" }}
       secondaryAction={{ label: "Abrir XML Fiscal", href: "/xml-fiscal", variant: "outline" }}
       metrics={[
         { label: "EFD ICMS/IPI", value: "Base" },

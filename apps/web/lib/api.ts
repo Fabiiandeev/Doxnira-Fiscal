@@ -42,6 +42,8 @@ export class ApiError extends Error {
   code: string;
   status: number;
   details: unknown;
+  issues: unknown;
+  cStat?: string | number | null;
   cause?: string | null;
   field?: string | null;
   suggestion?: string | null;
@@ -58,12 +60,16 @@ export class ApiError extends Error {
     suggestion: string | null = null,
     autoFix: { available: boolean; action: string | null; label: string | null } | null = null,
     requestId: string | null = null,
+    issues: unknown = undefined,
+    cStat: string | number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
     this.details = details;
+    this.issues = issues ?? details;
+    this.cStat = cStat;
     this.cause = cause;
     this.field = field;
     this.suggestion = suggestion;
@@ -190,15 +196,17 @@ export async function apiFetch<T>(
       if (window.location.pathname !== "/login") window.location.assign("/login");
     }
     throw new ApiError(
-      payload.message || "Não foi possível concluir a operação.",
+      payload.message || payload.error || "Não foi possível concluir a operação.",
       payload.code,
       response.status,
-      payload.details,
+      payload.details ?? payload.issues,
       payload.cause || null,
       payload.field || null,
       payload.suggestion || null,
       payload.autoFix || null,
       payload.requestId || response.headers.get("x-request-id"),
+      payload.issues ?? payload.details,
+      payload.cStat ?? null,
     );
   }
   return payload as T;

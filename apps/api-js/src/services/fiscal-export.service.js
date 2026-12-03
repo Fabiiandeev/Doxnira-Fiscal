@@ -161,7 +161,22 @@ async function scopedPreparation(companyId, officeId, preparationId) {
 export async function validateFiscalExport(companyId, officeId, preparationId) {
   const preparation = await scopedPreparation(companyId, officeId, preparationId);
   validatePreparation(preparation);
-  return { valid: true, preparationId: preparation.id, closingId: preparation.monthlyTaxClosingId, status: preparation.status, layoutVersions: layouts };
+  const previewContent = sped(preparation);
+  const rawValidation = validateSpedContent(previewContent, { spedType: "EFD_ICMS_IPI" });
+  const spedValidation = {
+    valid: Boolean(rawValidation.valid),
+    lineCount: Number(rawValidation.lineCount || 0),
+    errors: Array.isArray(rawValidation.errors) ? rawValidation.errors : [],
+    warnings: Array.isArray(rawValidation.warnings) ? rawValidation.warnings : [],
+  };
+  return {
+    valid: spedValidation.valid,
+    preparationId: preparation.id,
+    closingId: preparation.monthlyTaxClosingId,
+    status: preparation.status,
+    layoutVersions: layouts,
+    spedValidation,
+  };
 }
 
 export async function generateFiscalExport(companyId, officeId, preparationId, type, actor = {}) {
@@ -197,7 +212,7 @@ export async function generateFiscalExport(companyId, officeId, preparationId, t
 
 export async function listFiscalExports(companyId, officeId, { preparationId, type, page = 1, pageSize = 25 } = {}) {
   const where = { companyId, officeId, ...(preparationId ? { preparationId } : {}), ...(type ? { type } : {}) };
-  const [data, total] = await prisma.$transaction([prisma.fiscalExport.findMany({ where, orderBy: { generatedAt: "desc" }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true, preparationId: true, closingId: true, type: true, periodYear: true, periodMonth: true, status: true, layoutVersion: true, contentHash: true, fileName: true, sizeBytes: true, generatedByUserId: true, generatedAt: true, error: true } }), prisma.fiscalExport.count({ where })]);
+  const [data, total] = await prisma.$transaction([prisma.fiscalExport.findMany({ where, orderBy: { generatedAt: "desc" }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true, preparationId: true, closingId: true, type: true, periodYear: true, periodMonth: true, status: true, layoutVersion: true, contentHash: true, fileName: true, sizeBytes: true, snapshot: true, generatedByUserId: true, generatedAt: true, error: true } }), prisma.fiscalExport.count({ where })]);
   return { data, pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } };
 }
 

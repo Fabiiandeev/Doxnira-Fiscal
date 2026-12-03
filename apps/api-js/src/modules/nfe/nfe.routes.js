@@ -295,6 +295,7 @@ function toListItem(note) {
     id: note.id,
     number: note.numero,
     series: note.serie,
+    modelo: note.modelo ?? "55",
     customerName: note.destinatarioNome,
     customerDocument: note.destinatarioCnpj || note.destinatarioCpf,
     emissionDate: note.dataEmissao,
@@ -307,6 +308,10 @@ function toListItem(note) {
     operationType: note.tipoOperacao,
     canTransmit: note.canTransmit,
     message: note.xMotivo,
+    cStat: note.cStat ?? null,
+    xMotivo: note.xMotivo ?? null,
+    tpEmis: note.tpEmis ?? "1",
+    selfHealed: Boolean(note.selfHealed ?? false),
     cfop: note.cfop,
     operationNature: note.naturezaOperacao,
   };
@@ -980,6 +985,26 @@ async function buildItemData(companyId, note, payload, existingItem = null) {
   itemData.cofinsBase = simpleProfile ? 0 : taxBase;
   itemData.cofinsAmount = simpleProfile ? 0 : round2((taxBase * itemData.cofinsRate) / 100);
 
+  if (payload.fcpStAmount !== undefined) {
+    itemData.fcpStAmount = payload.fcpStAmount === null || payload.fcpStAmount === "" ? null : parseMoney(payload.fcpStAmount, 0);
+  }
+  const optionalTaxReformFields = [
+    "ibsBase",
+    "ibsRate",
+    "ibsAmount",
+    "cbsBase",
+    "cbsRate",
+    "cbsAmount",
+    "isBase",
+    "isRate",
+    "isAmount",
+  ];
+  for (const field of optionalTaxReformFields) {
+    if (payload[field] !== undefined) {
+      itemData[field] = payload[field] === null || payload[field] === "" ? null : parseMoney(payload[field], 0);
+    }
+  }
+
   return itemData;
 }
 
@@ -1037,24 +1062,34 @@ function receivablesFromBilling(billing) {
 async function syncBilling(tx, { note, companyId, userId, payload = {} }) {
   const installments = buildInstallmentPlan(note, payload);
   const value = round2(installments.reduce((sum, installment) => sum + Number(installment.valor || 0), 0));
+  const normalizedCardCnpj = digits(payload.cardCnpj ?? payload.cartaoCnpj) || null;
+  const normalizedCardAuthCode = cleanString(payload.cardAuthCode ?? payload.cartaoNumero) || null;
+  const normalizedTpIntegra = cleanString(payload.tpIntegra) || null;
+  const normalizedTrocoAmount =
+    payload.trocoAmount === undefined || payload.trocoAmount === null || payload.trocoAmount === ""
+      ? null
+      : round2(parseMoney(payload.trocoAmount, 0));
+
+  const billingData = {
+    formaPagamento: normalizePaymentCode(payload.formaPagamento ?? payload.paymentForm, installments.length > 1 ? "1" : "0"),
+    meioPagamento: normalizePaymentCode(payload.meioPagamento ?? payload.paymentMethod, "15"),
+    valorPagamento: value,
+    cartaoCnpj: normalizedCardCnpj,
+    cartaoNumero: normalizedCardAuthCode,
+    trocoAmount: normalizedTrocoAmount,
+    tpIntegra: normalizedTpIntegra,
+    cardCnpj: normalizedCardCnpj,
+    cardAuthCode: normalizedCardAuthCode,
+  };
+
   const billing = await tx.nfeBilling.upsert({
     where: { nfeDocumentId: note.id },
     create: {
       nfeDocumentId: note.id,
       companyId,
-      formaPagamento: normalizePaymentCode(payload.formaPagamento ?? payload.paymentForm, installments.length > 1 ? "1" : "0"),
-      meioPagamento: normalizePaymentCode(payload.meioPagamento ?? payload.paymentMethod, "15"),
-      valorPagamento: value,
-      cartaoCnpj: digits(payload.cartaoCnpj) || null,
-      cartaoNumero: cleanString(payload.cartaoNumero) || null,
+      ...billingData,
     },
-    update: {
-      formaPagamento: normalizePaymentCode(payload.formaPagamento ?? payload.paymentForm, installments.length > 1 ? "1" : "0"),
-      meioPagamento: normalizePaymentCode(payload.meioPagamento ?? payload.paymentMethod, "15"),
-      valorPagamento: value,
-      cartaoCnpj: digits(payload.cartaoCnpj) || null,
-      cartaoNumero: cleanString(payload.cartaoNumero) || null,
-    },
+    update: billingData,
   });
 
   await tx.nfeInstallment.deleteMany({ where: { nfeBillingId: billing.id, companyId } });
@@ -2602,11 +2637,28 @@ nfeRouter.post(
       throw error;
     }
 
+    const updatedItem = toListItem(result.updated);
+    const tpEmis = updatedItem.tpEmis || "1";
+    const contingencyMode =
+      tpEmis === "6"
+        ? "SVC-AN"
+        : tpEmis === "7"
+          ? "SVC-RS"
+          : tpEmis === "9"
+            ? "Offline NFC-e"
+            : null;
+    const selfHealing = result.selfHealing ?? (updatedItem.selfHealed ? { applied: true } : undefined);
+
     sendSuccess(response, {
-      data: toListItem(result.updated),
+      data: updatedItem,
       message: "Lote recebido pela SEFAZ. Processamento assíncrono iniciado.",
       protocol: result.protocol || undefined,
       accessKey: result.accessKey,
+      cStat: updatedItem.cStat,
+      xMotivo: updatedItem.xMotivo,
+      tpEmis,
+      contingencyMode,
+      ...(selfHealing ? { selfHealing } : {}),
       financial: {
         receivables: receivablesFromBilling(result.billing),
       },
@@ -2652,11 +2704,28 @@ nfeRouter.post(
       throw error;
     }
 
+    const updatedItem = toListItem(result.updated);
+    const tpEmis = updatedItem.tpEmis || "1";
+    const contingencyMode =
+      tpEmis === "6"
+        ? "SVC-AN"
+        : tpEmis === "7"
+          ? "SVC-RS"
+          : tpEmis === "9"
+            ? "Offline NFC-e"
+            : null;
+    const selfHealing = result.selfHealing ?? (updatedItem.selfHealed ? { applied: true } : undefined);
+
     sendSuccess(response, {
-      data: toListItem(result.updated),
+      data: updatedItem,
       message: "Lote recebido pela SEFAZ. Processamento assíncrono iniciado.",
       protocol: result.protocol || undefined,
       accessKey: result.accessKey,
+      cStat: updatedItem.cStat,
+      xMotivo: updatedItem.xMotivo,
+      tpEmis,
+      contingencyMode,
+      ...(selfHealing ? { selfHealing } : {}),
       financial: {
         receivables: receivablesFromBilling(result.billing),
       },
