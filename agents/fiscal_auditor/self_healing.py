@@ -21,6 +21,7 @@ AUTHORIZED_CSTATS = {"100", "101", "135", "104"}
 CONTINGENCY_CSTATS = {"108", "109"}
 BLOCK_ORDER = ["0", "B", "C", "D", "E", "F", "G", "H", "K", "1", "9"]
 IDE_ORDER = ["cUF", "cNF", "natOp", "mod", "serie", "nNF", "dhEmi", "tpNF", "idDest", "cMunFG", "tpImp", "tpEmis", "cDV", "tpAmb", "finNFe", "indFinal", "indPres", "procEmi", "verProc"]
+INF_MDFE_ORDER = ["ide", "emit", "infModal", "infDoc", "seg", "prodPred", "tot", "lacres", "autXML", "infAdic", "infRespTec"]
 
 
 def _local_name(tag: str) -> str:
@@ -157,6 +158,34 @@ def prevalidate_xml(xml_str: str, context: dict[str, Any] | None = None) -> dict
                     el.text = norm_ie
 
     inf_nfe = next((el for el in root.iter() if _local_name(el.tag) == "infNFe"), None)
+    inf_mdfe = next((el for el in root.iter() if _local_name(el.tag) == "infMDFe"), None)
+    if inf_mdfe is not None:
+        escopo = ["MDFE_58"]
+        present_mdfe = [_local_name(c.tag) for c in inf_mdfe if _local_name(c.tag) in INF_MDFE_ORDER]
+        expected_mdfe = [t for t in INF_MDFE_ORDER if t in present_mdfe]
+        if present_mdfe != expected_mdfe:
+            falhas.append({
+                "codigo": "XSD_TAG_ORDER_INFMDFE",
+                "localizacao": "infMDFe",
+                "causa_raiz": f"Ordem atual {present_mdfe} diverge do XSD 3.00a+ ({expected_mdfe})",
+                "regra_validacao": "Barreira 1 — Ordem XSD <infMDFe versao='3.00'>",
+            })
+        mdfe_id = inf_mdfe.attrib.get("Id", "")
+        if mdfe_id.startswith("MDFe"):
+            mkey = mdfe_id[4:]
+            if len(mkey) == 44 and mkey.isdigit():
+                expected_mdfe_dv = _mod11_dv(mkey[:43])
+                if mkey[43] != expected_mdfe_dv:
+                    falhas.append({
+                        "codigo": "MDFE_CHAVE_DV_INVALIDO",
+                        "localizacao": "infMDFe/@Id",
+                        "causa_raiz": f"DV {mkey[43]} != esperado {expected_mdfe_dv}",
+                        "regra_validacao": "Barreira 3 — Módulo 11 da Chave MDF-e (Mod. 58)",
+                    })
+                    fixed_mkey = mkey[:43] + expected_mdfe_dv
+                    inf_mdfe.attrib["Id"] = f"MDFe{fixed_mkey}"
+                    alteracoes.append({"alvo": "infMDFe/@Id", "antes": mkey, "depois": fixed_mkey, "regra_aplicada": "Barreira 3 — Correção DV Módulo 11 MDF-e"})
+
     ide = _find_child(inf_nfe, "ide")
     if ide is not None:
         present = [_local_name(c.tag) for c in ide if _local_name(c.tag) in IDE_ORDER]
@@ -316,8 +345,15 @@ def heal_sefaz_rejection(
         return res
 
     if cstat in CONTINGENCY_CSTATS:
-        contingencia = "tpEmis=9 (NFC-e Offline)" if model == "65" else "SVC-AN / SVC-RS (Contingência NF-e)"
-        healed_payload["tpEmis"] = "9" if model == "65" else "6"
+        if model == "58":
+            contingencia = "tpEmis=2 (MDF-e Contingência Offline)"
+            healed_payload["tpEmis"] = "2"
+        elif model == "65":
+            contingencia = "tpEmis=9 (NFC-e Offline)"
+            healed_payload["tpEmis"] = "9"
+        else:
+            contingencia = "SVC-AN / SVC-RS (Contingência NF-e)"
+            healed_payload["tpEmis"] = "6"
         healed_payload["contingencia"] = contingencia
         alteracoes.append({"alvo": "ide/tpEmis", "antes": str(payload.get("tpEmis", "1")), "depois": healed_payload["tpEmis"], "regra_aplicada": f"Contingência automática para cStat {cstat}: {contingencia}"})
         res = _base_response("CORRECAO_TRANSMISSAO_DFE", f"cStat {cstat}", escopo, falhas, alteracoes, status="CONTINGENCIA_ACIONADA", tentativa=attempt, checklist=[f"Acionar {contingencia} e retransmitir"])
@@ -339,10 +375,16 @@ def heal_sefaz_rejection(
         healed_payload["xml"] = pre["xml_corrigido"]
         alteracoes.extend(pre["autocorrecao_executada"]["alteracoes_dados"])
     elif cstat == "539":
-        old_cnf = str(payload.get("cNF", "00000001"))
-        new_cnf = str((int(_digits(old_cnf) or "1") + attempt * 17) % 99999999).zfill(8)
-        healed_payload["cNF"] = new_cnf
-        alteracoes.append({"alvo": "ide/cNF", "antes": old_cnf, "depois": new_cnf, "regra_aplicada": "Regeneração de cNF contra duplicidade (cStat 539)"})
+        if model == "58":
+            old_cmdf = str(payload.get("cMDF", "00000001"))
+            new_cmdf = str((int(_digits(old_cmdf) or "1") + attempt * 17) % 99999999).zfill(8)
+            healed_payload["cMDF"] = new_cmdf
+            alteracoes.append({"alvo": "ide/cMDF", "antes": old_cmdf, "depois": new_cmdf, "regra_aplicada": "Regeneração de cMDF contra duplicidade MDF-e (cStat 539)"})
+        else:
+            old_cnf = str(payload.get("cNF", "00000001"))
+            new_cnf = str((int(_digits(old_cnf) or "1") + attempt * 17) % 99999999).zfill(8)
+            healed_payload["cNF"] = new_cnf
+            alteracoes.append({"alvo": "ide/cNF", "antes": old_cnf, "depois": new_cnf, "regra_aplicada": "Regeneração de cNF contra duplicidade (cStat 539)"})
     elif cstat in {"610", "866"} and isinstance(payload.get("xml"), str):
         pre = prevalidate_xml(payload["xml"], payload)
         healed_payload["xml"] = pre["xml_corrigido"]
@@ -351,9 +393,29 @@ def heal_sefaz_rejection(
         healed_payload["cEAN"] = "SEM GTIN"
         healed_payload["cEANTrib"] = "SEM GTIN"
         alteracoes.append({"alvo": "prod/cEAN", "antes": str(payload.get("cEAN", "")), "depois": "SEM GTIN", "regra_aplicada": f"Fallback GTIN para cStat {cstat}"})
+    elif cstat == "612" and model == "58":
+        healed_payload["revalidar_ibge_uf"] = True
+        alteracoes.append({"alvo": "ide/cMun", "antes": str(payload.get("loadingCityCode", "")), "depois": "alinhar_prefixo_ibge_uf", "regra_aplicada": "cStat 612 — Coerência código IBGE 7 dígitos x UF"})
+    elif cstat == "662" and model == "58":
+        healed_payload["exigir_infPercurso"] = True
+        alteracoes.append({"alvo": "ide/infPercurso", "antes": "vazio", "depois": "preencher_ufs_intermediarias", "regra_aplicada": "cStat 662 — UFs não limítrofes exigem infPercurso"})
     elif cstat == "663":
         healed_payload["acao_previa"] = "ENCERRAR_MDFE_ANTERIOR_ABERTO"
         alteracoes.append({"alvo": "mdfe/encerramento", "antes": "aberto", "depois": "encerrar_antes_de_retransmitir", "regra_aplicada": "cStat 663 — Encerrar MDF-e anterior na UF"})
+    elif cstat == "665" and model == "58":
+        if isinstance(payload.get("infDoc"), list):
+            seen_keys: set[str] = set()
+            deduped = []
+            for item in payload["infDoc"]:
+                key = _digits(item if isinstance(item, str) else str(item.get("accessKey", "")))
+                if key and key not in seen_keys:
+                    seen_keys.add(key)
+                    deduped.append(item)
+            healed_payload["infDoc"] = deduped
+        alteracoes.append({"alvo": "infDoc", "antes": "duplicado", "depois": "chaves_deduplicadas", "regra_aplicada": "cStat 665 — Remover chaves duplicadas em infDoc"})
+    elif cstat == "686" and model == "58":
+        healed_payload["recalcular_totais_mdfe"] = True
+        alteracoes.append({"alvo": "tot", "antes": "divergente", "depois": "recalculado", "regra_aplicada": "cStat 686 — Recalcular qNFe, qCTe, vCarga e qCarga"})
     elif cstat == "694":
         healed_payload["recalcular_difal_icms_uf_dest"] = True
         alteracoes.append({"alvo": "imposto/ICMSUFDest", "antes": "ausente_ou_invalido", "depois": "recalculado", "regra_aplicada": "Ajuste determinístico de grupo ICMSUFDest/DIFAL (cStat 694)"})

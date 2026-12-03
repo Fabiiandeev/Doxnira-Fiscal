@@ -20,7 +20,7 @@ export const mdfeRepository = {
         unloadingCities: { orderBy: { sequence: 'asc' } },
         vehicles: true,
         drivers: true,
-        fiscalDocumentLinks: true,
+        fiscalDocuments: true,
         insurances: { include: { endorsements: true } },
         validationRuns: { include: { issues: true }, orderBy: { createdAt: 'desc' }, take: 1 },
         events: { orderBy: { createdAt: 'desc' } }
@@ -43,7 +43,7 @@ export const mdfeRepository = {
         skip,
         take,
         orderBy: { updatedAt: 'desc' },
-        include: { vehicles: true, drivers: true, _count: { select: { fiscalDocumentLinks: true } } }
+        include: { vehicles: true, drivers: true, _count: { select: { fiscalDocuments: true } } }
       }),
       prisma.mdfeDraft.count({ where })
     ]);
@@ -82,12 +82,15 @@ export const mdfeRepository = {
   },
 
   // Sub-Recursos: Percurso e Documentos Vinculados
-  async setRouteStates(mdfeDraftId, routeStates) {
+  async setRouteStates(mdfeDraftId, routeStates, companyId = null) {
     await prisma.mdfeRouteState.deleteMany({ where: { mdfeDraftId } });
+    const list = Array.isArray(routeStates) ? routeStates : [];
+    if (list.length === 0) return { count: 0 };
     return prisma.mdfeRouteState.createMany({
-      data: routeStates.map((rs, idx) => ({
+      data: list.map((rs, idx) => ({
+        ...(companyId ? { companyId } : {}),
         mdfeDraftId,
-        stateCode: rs.stateCode,
+        stateCode: typeof rs === 'string' ? rs : (rs.stateCode || rs.UFPer),
         sequence: idx + 1
       }))
     });

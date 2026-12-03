@@ -123,8 +123,19 @@ model MdfeDraft {
   emissionDate    DateTime?   @map("emission_date")
   loadingState    String?     @map("loading_state") @db.Char(2)
   unloadingState  String?     @map("unloading_state") @db.Char(2)
-  loadingCityCode String?     @map("loading_city_code") @db.VarChar(7)
-  status          MdfeStatus  @default(DRAFT)
+  loadingCityCode  String?     @map("loading_city_code") @db.VarChar(7)
+  accessKey        String?     @map("access_key") @db.VarChar(44)
+  protocol         String?     @db.VarChar(30)
+  authorizedAt     DateTime?   @map("authorized_at")
+  modal            String?     @default("1") @db.VarChar(2)
+  tpEmis           String?     @default("1") @map("tp_emis") @db.VarChar(2)
+  totalCargoValue  Decimal?    @map("total_cargo_value") @db.Decimal(15, 2)
+  totalGrossWeight Decimal?    @map("total_gross_weight") @db.Decimal(15, 4)
+  cargoUnit        String?     @default("01") @map("cargo_unit") @db.VarChar(2)
+  prodPredJson     Json?       @map("prod_pred_json")
+  ciotJson         Json?       @map("ciot_json")
+  valePedJson      Json?       @map("vale_ped_json")
+  status           MdfeStatus  @default(DRAFT)
   currentStep     Int         @default(1) @map("current_step")
   version         Int         @default(1)
   additionalInfo  String?     @map("additional_info") @db.Text
@@ -139,10 +150,10 @@ model MdfeDraft {
   updatedBy       User?                    @relation("MdfeDraftUpdatedBy", fields: [updatedById], references: [id])
   routeStates     MdfeRouteState[]
   unloadingCities MdfeUnloadingCity[]
-  vehicle         MdfeVehicle?
+  vehicles        MdfeVehicle[]
   drivers         MdfeDriver[]
   fiscalDocuments MdfeFiscalDocumentLink[]
-  insurance       MdfeInsurance?
+  insurances      MdfeInsurance[]
   validationRuns  MdfeValidationRun[]
   events          MdfeEvent[]
   auditLogs       MdfeAuditLog[]
@@ -197,7 +208,8 @@ model MdfeUnloadingCity {
 model MdfeVehicle {
   id                     String   @id @default(uuid()) @db.Uuid
   companyId              String   @map("company_id") @db.Uuid
-  mdfeDraftId            String   @unique @map("mdfe_draft_id") @db.Uuid
+  mdfeDraftId            String   @map("mdfe_draft_id") @db.Uuid
+  vehicleRole            String   @default("TRACAO") @map("vehicle_role") @db.VarChar(20)
   plate                  String   @db.VarChar(7)
   plateState             String?  @map("plate_state") @db.Char(2)
   renavam                String?  @db.VarChar(20)
@@ -281,7 +293,7 @@ model MdfeFiscalDocumentLink {
 model MdfeInsurance {
   id                 String   @id @default(uuid()) @db.Uuid
   companyId          String   @map("company_id") @db.Uuid
-  mdfeDraftId        String   @unique @map("mdfe_draft_id") @db.Uuid
+  mdfeDraftId        String   @map("mdfe_draft_id") @db.Uuid
   responsibleType    String   @map("responsible_type") @db.VarChar(30)
   responsibleCpfCnpj String?  @map("responsible_cpf_cnpj") @db.VarChar(14)
   insurerName        String   @map("insurer_name") @db.VarChar(255)
