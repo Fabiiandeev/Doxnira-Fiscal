@@ -5,6 +5,7 @@ import { buildMockNfeAccessKey } from "../../src/utils/nfe-access-key.js";
 import { parseCteXml } from "../../src/services/cte-parser.service.js";
 import {
   autoHealCteRejection,
+  isValidCteAccessKey,
   validateCtePayload,
 } from "../../src/services/cte-validation.service.js";
 import {
@@ -12,7 +13,9 @@ import {
   validateMdfePayload,
 } from "../../src/services/mdfe-validation.service.js";
 import {
+  autoFixSpedContent,
   buildSped9900AndBlock9,
+  sanitizeSpedTextField,
   validateSpedContent,
 } from "../../src/services/sped-validation.service.js";
 
@@ -145,6 +148,63 @@ describe("CT-e (Mod. 57/67) — validação v4.00+ e autocorreção", () => {
     assert.equal(healedKeys.healed, true);
     assert.deepEqual(healedKeys.payload.referencedNfeKeys, [VALID_NFE_KEY]);
     assert.equal(healedKeys.validation.valid, true);
+  });
+
+  it("valida isValidCteAccessKey, duplicidade infNFe, vRec > vTPrest, RNTRC 8 dígitos, IBS/CBS pré-2026 e autoHeal 108/253/517", async () => {
+    const validCteKey = buildMockNfeAccessKey({
+      uf: "SP",
+      issuerCnpj: VALID_CNPJ,
+      invoiceNumber: "500",
+      model: "57",
+      issuedAt: new Date("2026-06-15T12:00:00Z"),
+    });
+    const invalidCteKey = `${validCteKey.slice(0, 43)}${(Number(validCteKey[43]) + 1) % 10}`;
+    assert.equal(isValidCteAccessKey(validCteKey), true);
+    assert.equal(isValidCteAccessKey(invalidCteKey), false);
+
+    const invalidPayload = validateCtePayload({
+      accessKey: invalidCteKey,
+      versao: "4.00",
+      modelo: "57",
+      tpAmb: "1",
+      emissionDate: "2025-12-31T10:00:00-03:00",
+      toma3: { toma: "0" },
+      rem: { CNPJ: VALID_CNPJ, enderReme: { UF: "SP" } },
+      indIEToma: "9",
+      vTPrest: 100.0,
+      vRec: 120.0,
+      componentes: [{ xNome: "FRETE", vComp: 100.0 }],
+      rntrc: "1234",
+      icms: { group: "ICMS00", vBC: 100, pICMS: 12, vICMS: 50 },
+      ibsCbs: { CST: "000", cClassTrib: "000001" },
+      rawReferencedNfeKeys: [VALID_NFE_KEY, VALID_NFE_KEY],
+    });
+    assert.equal(invalidPayload.valid, false);
+    const codes = new Set(invalidPayload.errors.map((e) => e.code));
+    assert.ok(codes.has("CTE_ACCESS_KEY_INVALID"));
+    assert.ok(codes.has("CTE_VREC_EXCEEDS_VTPREST"));
+    assert.ok(codes.has("CTE_RNTRC_INVALID"));
+    assert.ok(codes.has("CTE_ICMS_CALC_MISMATCH"));
+    assert.ok(codes.has("CTE_IBSCBS_BEFORE_2026_PROD"));
+    assert.ok(codes.has("CTE_DUPLICATE_INFNFE_KEY"));
+
+    const healedContingency = await autoHealCteRejection(
+      { versao: "4.00", modelo: "57", uf: "SP", toma4: { toma: "4", CNPJ: VALID_CNPJ, enderToma: { UF: "SP" } }, indIEToma: "9", vTPrest: 100 },
+      { cStat: "108", useAuditorBridge: false },
+    );
+    assert.equal(healedContingency.payload.tpEmis, "8");
+
+    const healedDv = await autoHealCteRejection(
+      { accessKey: invalidCteKey, versao: "4.00", modelo: "57", toma4: { toma: "4", CNPJ: VALID_CNPJ, enderToma: { UF: "SP" } }, indIEToma: "9", vTPrest: 100 },
+      { cStat: "253", useAuditorBridge: false },
+    );
+    assert.equal(isValidCteAccessKey(healedDv.payload.accessKey), true);
+
+    const healedRntrc = await autoHealCteRejection(
+      { versao: "4.00", modelo: "57", rntrc: "1234", toma4: { toma: "4", CNPJ: VALID_CNPJ, enderToma: { UF: "SP" } }, indIEToma: "9", vTPrest: 100 },
+      { cStat: "517", useAuditorBridge: false },
+    );
+    assert.equal(healedRntrc.payload.rntrc, "00001234");
   });
 });
 
@@ -308,5 +368,48 @@ describe("SPED (EFD ICMS/IPI, EFD-Contribuições, RET e Códigos de Ajuste)", (
     assert.ok(codes.has("SPED_PIPE_STRUCTURE_INVALID"));
     assert.ok(codes.has("SPED_0990_COUNT_MISMATCH"));
     assert.ok(codes.has("SPED_9999_COUNT_MISMATCH"));
+  });
+
+  it("valida 4º dígito E111 (E115/E116), segregação RET F200 vs M200/M600, 1910 órfão e autoFixSpedContent", () => {
+    assert.equal(sanitizeSpedTextField("OBS | COM | PIPE\nNOVA"), "OBS COM PIPE NOVA");
+
+    const invalidSped = buildSped9900AndBlock9([
+      "|0000|018|0|01062026|30062026|EMPRESA|11222333000181||SP|",
+      "|0001|0|",
+      "|0990|3|",
+      "|E001|0|",
+      "|E111|SP040001|DEDUCAO SEM E115|50,00|",
+      "|E111|SP050001|DEBITO ESP SEM E116|30,00|",
+      "|E990|4|",
+      "|F001|0|",
+      "|F200|01|01|EMP01|UNID01||01062026|50000,00|50000,00|0,00|0,00||4|",
+      "|F990|3|",
+      "|M001|0|",
+      "|M200|60000,00|0,00|",
+      "|M990|3|",
+      "|1001|0|",
+      "|1910|01062026|30062026|",
+      "|1990|3|",
+    ]).join("\r\n");
+
+    const val = validateSpedContent(invalidSped);
+    assert.equal(val.valid, false);
+    const codes = new Set(val.errors.map((e) => e.code));
+    assert.ok(codes.has("SPED_E111_DEDUCAO_REQUIRES_E115"));
+    assert.ok(codes.has("SPED_E111_DEBITO_ESPECIAL_REQUIRES_E116"));
+    assert.ok(codes.has("SPED_RET_DUPLICATE_M200_M600"));
+    assert.ok(codes.has("SPED_RET_1910_ORPHAN"));
+
+    const brokenCounts = [
+      "0000|018|0|01062026|30062026|EMPRESA|11222333000181||SP|",
+      "|0001|0|",
+      "|0990|99|",
+      "|9001|0|",
+      "|9990|99|",
+      "|9999|999|",
+    ].join("\r\n");
+    const fixed = autoFixSpedContent(brokenCounts);
+    assert.equal(fixed.validation.valid, true, JSON.stringify(fixed.validation.errors));
+    assert.ok(fixed.fixesApplied.length > 0);
   });
 });

@@ -3130,3 +3130,42 @@ model AccountantDocumentRequestEvent {
   @@index([officeId, companyId, createdAt(sort: Desc)])
   @@map("accountant_document_request_events")
 }
+
+model SpedAdjustment {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  periodYear   Int      @map("period_year")
+  periodMonth  Int      @map("period_month")
+  register     String   @db.VarChar(10)
+  code         String   @db.VarChar(20)
+  uf           String   @db.Char(2)
+  description  String   @db.Text
+  amount       Decimal  @default(0) @db.Decimal(15, 2)
+  indAj        String?  @map("ind_aj") @db.VarChar(2)
+  childPayload Json?    @map("child_payload")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([companyId, periodYear, periodMonth, register])
+  @@map("sped_adjustments")
+}
+
+model SpedRetOperation {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  periodYear    Int      @map("period_year")
+  periodMonth   Int      @map("period_month")
+  indOper       String   @map("ind_oper") @db.VarChar(4)
+  unidImob      String   @map("unid_imob") @db.VarChar(4)
+  identEmp      String   @map("ident_emp") @db.VarChar(120)
+  retRate       Decimal  @default(4) @map("ret_rate") @db.Decimal(5, 2)
+  vlTotRec      Decimal  @default(0) @map("vl_tot_rec") @db.Decimal(15, 2)
+  vlBcPis       Decimal  @default(0) @map("vl_bc_pis") @db.Decimal(15, 2)
+  vlBcCofins    Decimal  @default(0) @map("vl_bc_cofins") @db.Decimal(15, 2)
+  subApuracaoUf String?  @map("sub_apuracao_uf") @db.Char(2)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([companyId, periodYear, periodMonth])
+  @@map("sped_ret_operations")
+}

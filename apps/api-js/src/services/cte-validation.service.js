@@ -8,6 +8,62 @@ const VALID_UFS = new Set([
 ]);
 
 const VALID_CTE_MODELS = new Set(["57", "67"]);
+const VALID_CTE_TP_EMIS = new Set(["1", "7", "8"]);
+const VALID_CTE_ICMS_GROUPS = new Set([
+  "ICMS00",
+  "ICMS20",
+  "ICMS40",
+  "ICMS45",
+  "ICMS51",
+  "ICMS60",
+  "ICMS90",
+  "ICMSSN",
+]);
+export const INF_CTE_400_ORDER = [
+  "ide",
+  "compl",
+  "emit",
+  "rem",
+  "exped",
+  "receb",
+  "dest",
+  "vPrest",
+  "imp",
+  "infCTeNorm",
+  "infCteComp",
+  "autXML",
+  "infRespTec",
+  "infSolicNFF",
+];
+
+function computeMod11Dv(key43) {
+  let weight = 2;
+  let sum = 0;
+  for (let i = key43.length - 1; i >= 0; i -= 1) {
+    sum += Number(key43[i]) * weight;
+    weight = weight === 9 ? 2 : weight + 1;
+  }
+  const rem = sum % 11;
+  return rem === 0 || rem === 1 ? 0 : 11 - rem;
+}
+
+export function isValidCteAccessKey(key) {
+  const digits = onlyDigits(key);
+  if (digits.length !== 44) return false;
+  const model = digits.slice(20, 22);
+  if (!VALID_CTE_MODELS.has(model)) return false;
+  const tpEmis = digits.slice(34, 35);
+  if (!VALID_CTE_TP_EMIS.has(tpEmis)) return false;
+  return computeMod11Dv(digits.slice(0, 43)) === Number(digits[43]);
+}
+
+export function validateCteInfOrder(tags = []) {
+  const present = (Array.isArray(tags) ? tags : []).filter((t) => INF_CTE_400_ORDER.includes(t));
+  const expected = INF_CTE_400_ORDER.filter((t) => present.includes(t));
+  const valid =
+    present.length === expected.length && present.every((tag, idx) => tag === expected[idx]);
+  return { valid, present, expected };
+}
 
 function onlyDigits(value) {
   return String(value ?? "").replace(/\D/g, "");
@@ -134,6 +190,29 @@ export function validateCtePayload(cte = {}) {
     });
   }
 
+  // 2.1 Chave de acesso CT-e (44 dígitos, modelo 57/67, tpEmis 1/7/8, DV Módulo 11)
+  if (cte.accessKey) {
+    if (!isValidCteAccessKey(cte.accessKey)) {
+      errors.push({
+        code: "CTE_ACCESS_KEY_INVALID",
+        field: "accessKey",
+        message: `Chave de acesso do CT-e inválida (formato, modelo 57/67, tpEmis 1/7/8 ou DV Módulo 11): ${cte.accessKey}.`,
+      });
+    }
+  }
+
+  // 2.2 Ordem XSD <infCte versao="4.00"> quando informada
+  if (Array.isArray(cte.infCteTags) && cte.infCteTags.length > 0) {
+    const orderCheck = validateCteInfOrder(cte.infCteTags);
+    if (!orderCheck.valid) {
+      errors.push({
+        code: "CTE_XSD_TAG_ORDER_INVALID",
+        field: "infCte",
+        message: `Ordem de tags em <infCte versao="4.00"> diverge do XSD: recebido [${orderCheck.present.join(", ")}], esperado [${orderCheck.expected.join(", ")}].`,
+      });
+    }
+  }
+
   // 3. Tomador (toma3 / toma4)
   const taker = extractTakerFromCte(cte);
   if (!taker) {
@@ -164,13 +243,19 @@ export function validateCtePayload(cte = {}) {
         message: `UF do tomador inválida ou ausente (${taker.uf || "vazio"}).`,
       });
     }
-    const indIEToma = String(taker.indIEToma ?? "").trim();
+    const indIEToma = String(taker.indIEToma ?? cte.indIEDest ?? "").trim();
     const ieClean = String(taker.ie ?? "").trim().toUpperCase();
     if (indIEToma === "1" && (!ieClean || ieClean === "ISENTO" || !/^\d{2,14}$/.test(ieClean))) {
       errors.push({
         code: "CTE_TAKER_IE_REQUIRED",
         field: `${taker.source}.ie`,
         message: "Inscrição Estadual numérica do tomador é obrigatória quando indIEToma=1 (Contribuinte ICMS).",
+      });
+    } else if (indIEToma === "9" && ieClean && ieClean !== "ISENTO") {
+      errors.push({
+        code: "CTE_TAKER_IE_FORBIDDEN_NON_TAXPAYER",
+        field: `${taker.source}.ie`,
+        message: "Tomador não contribuinte (indIEToma/indIEDest=9) não deve informar Inscrição Estadual.",
       });
     } else if (ieClean && ieClean !== "ISENTO" && !/^\d{2,14}$/.test(ieClean)) {
       errors.push({
@@ -181,8 +266,17 @@ export function validateCtePayload(cte = {}) {
     }
   }
 
-  // 4. Soma dos componentes do frete (Comp[].vComp vs vTPrest, tolerância R$ 0,01)
+  // 4. Soma dos componentes do frete (Comp[].vComp vs vTPrest, vRec <= vTPrest)
   const vTPrest = round2(cte.vTPrest ?? cte.totalAmount ?? 0);
+  const vRec = cte.vRec !== undefined && cte.vRec !== null ? round2(cte.vRec) : null;
+  if (vRec !== null && vRec > vTPrest + 0.001) {
+    errors.push({
+      code: "CTE_VREC_EXCEEDS_VTPREST",
+      field: "vPrest.vRec",
+      message: `Valor a receber (vRec R$ ${vRec.toFixed(2)}) não pode ser superior ao valor total da prestação (vTPrest R$ ${vTPrest.toFixed(2)}).`,
+      details: { vRec, vTPrest },
+    });
+  }
   const components = Array.isArray(cte.componentes ?? cte.Comp) ? (cte.componentes ?? cte.Comp) : [];
   if (components.length > 0) {
     const sumComponents = round2(
@@ -205,15 +299,80 @@ export function validateCtePayload(cte = {}) {
     });
   }
 
-  // 5. Validação do DV módulo 11 de cada chave infNFe
-  const nfeKeys = Array.isArray(cte.referencedNfeKeys ?? cte.infNFe)
-    ? (cte.referencedNfeKeys ?? cte.infNFe).map((entry) =>
+  // 4.1 Impostos (ICMS00/20/40/45/51/60/90, ICMSSN e IBS/CBS com trava temporal >= 2026-01-01 em produção)
+  if (cte.icms && typeof cte.icms === "object") {
+    const group = String(cte.icms.group || cte.icms.tipo || "").trim();
+    if (group && !VALID_CTE_ICMS_GROUPS.has(group)) {
+      errors.push({
+        code: "CTE_ICMS_GROUP_INVALID",
+        field: "imp.ICMS",
+        message: `Grupo de ICMS do CT-e inválido: ${group}. Esperado ICMS00/20/40/45/51/60/90 ou ICMSSN.`,
+      });
+    }
+    if (["ICMS00", "ICMS20", "ICMS60", "ICMS90"].includes(group)) {
+      const vBC = Number(cte.icms.vBC ?? 0);
+      const pICMS = Number(cte.icms.pICMS ?? 0);
+      const vICMS = Number(cte.icms.vICMS ?? 0);
+      if (vBC > 0 && pICMS > 0) {
+        const expectedIcms = round2((vBC * pICMS) / 100);
+        if (Math.abs(expectedIcms - round2(vICMS)) > 0.02) {
+          errors.push({
+            code: "CTE_ICMS_CALC_MISMATCH",
+            field: `imp.ICMS.${group}`,
+            message: `Valor de ICMS (R$ ${round2(vICMS).toFixed(2)}) diverge do cálculo vBC * pICMS (R$ ${expectedIcms.toFixed(2)}).`,
+          });
+        }
+      }
+    }
+  }
+
+  if (cte.ibsCbs && typeof cte.ibsCbs === "object") {
+    const tpAmb = String(cte.tpAmb ?? cte.environment ?? "1").trim();
+    const emissionStr = String(cte.emissionDate ?? cte.dhEmi ?? "").slice(0, 10);
+    if (tpAmb === "1" && emissionStr && emissionStr < "2026-01-01") {
+      errors.push({
+        code: "CTE_IBSCBS_BEFORE_2026_PROD",
+        field: "imp.IBSCBS",
+        message: `Grupo IBS/CBS não permitido em produção antes de 2026-01-01 (dhEmi=${emissionStr}).`,
+      });
+    }
+  }
+
+  // 4.2 Modal rodoviário (<rodo>/<RNTRC> com 8 dígitos numéricos)
+  const rntrc = cte.rntrc ?? cte.rodo?.RNTRC ?? null;
+  if (rntrc !== null && rntrc !== undefined && String(rntrc).trim() !== "") {
+    const rntrcDigits = onlyDigits(rntrc);
+    if (!/^\d{8}$/.test(rntrcDigits)) {
+      errors.push({
+        code: "CTE_RNTRC_INVALID",
+        field: "infModal.rodo.RNTRC",
+        message: `RNTRC inválido: esperado 8 dígitos numéricos (recebido: ${rntrc}).`,
+      });
+    }
+  }
+
+  // 5. Validação de duplicidade e DV módulo 11 de cada chave infNFe
+  const rawNfeKeys = Array.isArray(cte.rawReferencedNfeKeys ?? cte.referencedNfeKeys ?? cte.infNFe)
+    ? (cte.rawReferencedNfeKeys ?? cte.referencedNfeKeys ?? cte.infNFe).map((entry) =>
         typeof entry === "string" ? entry : String(entry?.chave ?? entry?.chNFe ?? ""),
       )
     : [];
 
+  const seenNfeKeys = new Set();
+  const duplicateNfeKeys = [];
   const invalidNfeKeys = [];
-  for (const key of nfeKeys) {
+  for (const key of rawNfeKeys) {
+    if (seenNfeKeys.has(key)) {
+      duplicateNfeKeys.push(key);
+      errors.push({
+        code: "CTE_DUPLICATE_INFNFE_KEY",
+        field: "infDoc.infNFe.chave",
+        message: `Chave de NF-e duplicada em <infDoc>/<infNFe>: ${key}.`,
+        details: { key },
+      });
+    } else {
+      seenNfeKeys.add(key);
+    }
     if (!isValidNfeAccessKey(key)) {
       invalidNfeKeys.push(key);
       errors.push({
@@ -221,6 +380,28 @@ export function validateCtePayload(cte = {}) {
         field: "infNFe.chave",
         message: `Chave de NF-e referenciada em infNFe possui formato ou DV módulo 11 inválido: ${key}.`,
         details: { key },
+      });
+    }
+  }
+
+  // 5.1 Validação de <infNF> e <infOutros> quando presentes
+  const infNFList = Array.isArray(cte.infNF) ? cte.infNF : [];
+  for (const [idx, nf] of infNFList.entries()) {
+    if (!nf?.nDoc || !nf?.dEmi || Number(nf?.vNF ?? 0) <= 0) {
+      errors.push({
+        code: "CTE_INFNF_INVALID",
+        field: `infDoc.infNF[${idx}]`,
+        message: `Registro infNF[${idx}] incompleto: exige nDoc, dEmi e vNF > 0.`,
+      });
+    }
+  }
+  const infOutrosList = Array.isArray(cte.infOutros) ? cte.infOutros : [];
+  for (const [idx, outro] of infOutrosList.entries()) {
+    if (!outro?.tpDoc || (!outro?.nDoc && !outro?.descOutros)) {
+      errors.push({
+        code: "CTE_INFOUTROS_INVALID",
+        field: `infDoc.infOutros[${idx}]`,
+        message: `Registro infOutros[${idx}] incompleto: exige tpDoc e nDoc ou descOutros.`,
       });
     }
   }
@@ -234,8 +415,10 @@ export function validateCtePayload(cte = {}) {
       modelo: model || null,
       tomador: taker,
       vTPrest,
+      vRec,
       componentsCount: components.length,
-      referencedNfeKeysCount: nfeKeys.length,
+      referencedNfeKeysCount: seenNfeKeys.size,
+      duplicateNfeKeys,
       invalidNfeKeys,
     },
   };
@@ -248,6 +431,32 @@ export async function autoHealCteRejection(
   const code = String(cStat ?? "").trim();
   const healedPayload = structuredClone(payload);
   const actions = [];
+
+  if (["108", "109"].includes(code)) {
+    const uf = String(healedPayload.uf || healedPayload.tomador?.uf || "").toUpperCase();
+    const svcCode = ["SP", "AP", "PE", "RR"].includes(uf) ? "8" : "7";
+    const svcName = svcCode === "8" ? "SVC-SP" : "SVC-RS";
+    healedPayload.tpEmis = svcCode;
+    healedPayload.contingencia = `tpEmis=${svcCode} (${svcName})`;
+    actions.push({
+      code: "CTE_ACTIVATE_SVC_CONTINGENCY",
+      field: "ide.tpEmis",
+      description: `Contingência ${svcName} (tpEmis=${svcCode}) acionada para cStat ${code}.`,
+    });
+  }
+
+  if (code === "253" && healedPayload.accessKey) {
+    const digits = onlyDigits(healedPayload.accessKey);
+    if (digits.length === 44) {
+      const fixedKey = `${digits.slice(0, 43)}${computeMod11Dv(digits.slice(0, 43))}`;
+      healedPayload.accessKey = fixedKey;
+      actions.push({
+        code: "CTE_RECALCULATE_ACCESS_KEY_DV",
+        field: "accessKey",
+        description: `DV Módulo 11 da chave CT-e recalculado para ${fixedKey}.`,
+      });
+    }
+  }
 
   if (["215", "225", "239"].includes(code)) {
     healedPayload.versao = "4.00";
@@ -268,6 +477,9 @@ export async function autoHealCteRejection(
       );
       healedPayload.vTPrest = sumComponents;
       healedPayload.totalAmount = sumComponents;
+      if (healedPayload.vRec !== undefined && Number(healedPayload.vRec) > sumComponents) {
+        healedPayload.vRec = sumComponents;
+      }
       actions.push({
         code: "CTE_RECALCULATE_VTPREST",
         field: "vTPrest",
@@ -276,15 +488,29 @@ export async function autoHealCteRejection(
     }
   }
 
+  if (code === "517") {
+    const cleanRntrc = onlyDigits(healedPayload.rntrc ?? healedPayload.rodo?.RNTRC ?? "");
+    const fixedRntrc = cleanRntrc ? cleanRntrc.padStart(8, "0").slice(0, 8) : "00000000";
+    healedPayload.rntrc = fixedRntrc;
+    actions.push({
+      code: "CTE_NORMALIZE_RNTRC",
+      field: "infModal.rodo.RNTRC",
+      description: `RNTRC normalizado para 8 dígitos (${fixedRntrc}) em resposta ao cStat 517.`,
+    });
+  }
+
   if (["678", "691"].includes(code)) {
-    const rawKeys = Array.isArray(healedPayload.referencedNfeKeys) ? healedPayload.referencedNfeKeys : [];
-    const validKeys = rawKeys.filter((key) => isValidNfeAccessKey(key));
-    if (validKeys.length !== rawKeys.length) {
-      healedPayload.referencedNfeKeys = validKeys;
+    const rawKeys = Array.isArray(healedPayload.rawReferencedNfeKeys ?? healedPayload.referencedNfeKeys)
+      ? (healedPayload.rawReferencedNfeKeys ?? healedPayload.referencedNfeKeys)
+      : [];
+    const validUniqueKeys = [...new Set(rawKeys.filter((key) => isValidNfeAccessKey(key)))];
+    if (validUniqueKeys.length !== rawKeys.length) {
+      healedPayload.referencedNfeKeys = validUniqueKeys;
+      healedPayload.rawReferencedNfeKeys = validUniqueKeys;
       actions.push({
         code: "CTE_PRUNE_INVALID_INFNFE_KEYS",
         field: "referencedNfeKeys",
-        description: `Removidas ${rawKeys.length - validKeys.length} chave(s) infNFe com DV inválido.`,
+        description: `Removidas ${rawKeys.length - validUniqueKeys.length} chave(s) infNFe inválidas ou duplicadas.`,
       });
     }
   }

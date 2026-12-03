@@ -189,3 +189,131 @@ export function listAccountantRequests(input: AccountantRequest & { filters?: Re
 export function listCompanyDocumentRequests(companyId: string) { return apiFetch<Array<Record<string, unknown>>>(`/companies/${companyId}/document-requests`); }
 export function acceptCompanyDocumentRequest(companyId: string, requestId: string) { return apiFetch(`/companies/${companyId}/document-requests/${requestId}/accept`, { method: "POST" }); }
 export function respondCompanyDocumentRequest(companyId: string, requestId: string, message: string) { return apiFetch(`/companies/${companyId}/document-requests/${requestId}/respond`, { method: "POST", body: JSON.stringify({ message }) }); }
+
+export interface SpedAdjustmentItem {
+  id: string;
+  periodYear: number;
+  periodMonth: number;
+  register: "E111" | "C197" | "D197" | "M110" | "M220" | "M510" | "M620";
+  code: string;
+  uf: string;
+  description: string;
+  amount: number;
+  indAj?: string | null;
+}
+
+export interface SpedRetOperationItem {
+  id: string;
+  periodYear: number;
+  periodMonth: number;
+  indOper: string;
+  unidImob: string;
+  identEmp: string;
+  retRate: number;
+  vlTotRec: number;
+  vlBcPis: number;
+  vlBcCofins: number;
+  subApuracaoUf?: string | null;
+}
+
+export function listSpedAdjustments(params: { companyId: string; officeId: string; periodYear?: number; periodMonth?: number }) {
+  const qs = new URLSearchParams();
+  if (params.periodYear) qs.set("periodYear", String(params.periodYear));
+  if (params.periodMonth) qs.set("periodMonth", String(params.periodMonth));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<{ data: SpedAdjustmentItem[] }>(
+    `/accountant/companies/${params.companyId}/fiscal-exports/adjustments${suffix}`,
+    { headers: { "x-accountant-office-id": params.officeId } },
+  );
+}
+
+export function createSpedAdjustment(params: {
+  companyId: string;
+  officeId: string;
+  periodYear: number;
+  periodMonth: number;
+  register: SpedAdjustmentItem["register"];
+  code: string;
+  uf: string;
+  description: string;
+  amount: number;
+  indAj?: "0" | "1";
+}) {
+  const { companyId, officeId, ...body } = params;
+  return apiFetch<SpedAdjustmentItem>(
+    `/accountant/companies/${companyId}/fiscal-exports/adjustments`,
+    {
+      method: "POST",
+      headers: { "x-accountant-office-id": officeId },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export function deleteSpedAdjustment(params: { companyId: string; officeId: string; adjustmentId: string }) {
+  return apiFetch<{ deleted: boolean }>(
+    `/accountant/companies/${params.companyId}/fiscal-exports/adjustments/${params.adjustmentId}`,
+    {
+      method: "DELETE",
+      headers: { "x-accountant-office-id": params.officeId },
+    },
+  );
+}
+
+export function listSpedRetOperations(params: { companyId: string; officeId: string; periodYear?: number; periodMonth?: number }) {
+  const qs = new URLSearchParams();
+  if (params.periodYear) qs.set("periodYear", String(params.periodYear));
+  if (params.periodMonth) qs.set("periodMonth", String(params.periodMonth));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<{ data: SpedRetOperationItem[] }>(
+    `/accountant/companies/${params.companyId}/fiscal-exports/ret-operations${suffix}`,
+    { headers: { "x-accountant-office-id": params.officeId } },
+  );
+}
+
+export function createSpedRetOperation(params: {
+  companyId: string;
+  officeId: string;
+  periodYear: number;
+  periodMonth: number;
+  indOper: string;
+  unidImob: string;
+  identEmp: string;
+  retRate: number;
+  vlTotRec: number;
+  vlBcPis?: number;
+  vlBcCofins?: number;
+  subApuracaoUf?: string;
+}) {
+  const { companyId, officeId, ...body } = params;
+  return apiFetch<SpedRetOperationItem>(
+    `/accountant/companies/${companyId}/fiscal-exports/ret-operations`,
+    {
+      method: "POST",
+      headers: { "x-accountant-office-id": officeId },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export function deleteSpedRetOperation(params: { companyId: string; officeId: string; operationId: string }) {
+  return apiFetch<{ deleted: boolean }>(
+    `/accountant/companies/${params.companyId}/fiscal-exports/ret-operations/${params.operationId}`,
+    {
+      method: "DELETE",
+      headers: { "x-accountant-office-id": params.officeId },
+    },
+  );
+}
+
+export function autoFixAndRegenerateSped(params: { companyId: string; officeId: string; preparationId: string }) {
+  return apiFetch<{
+    export: FiscalExport;
+    fixesApplied: Array<{ code: string; description: string }>;
+    validation: SpedValidationSummary;
+  }>(`/accountant/companies/${params.companyId}/fiscal-exports/auto-fix`, {
+    method: "POST",
+    headers: { "x-accountant-office-id": params.officeId },
+    body: JSON.stringify({ preparationId: params.preparationId }),
+  });
+}
