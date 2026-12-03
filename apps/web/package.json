@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "test:subscription": "vitest run test/subscription-ui.test.ts test/subscription-view.test.tsx"
   },
   "dependencies": {

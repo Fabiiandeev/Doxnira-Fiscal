@@ -9,6 +9,8 @@ import { getPagination, paginationMeta } from "../../utils/pagination.js";
 import { asyncHandler, sendSuccess } from "../../utils/response.js";
 import { sanitizeXml } from "../../utils/sanitize-xml.js";
 import { importCteXml } from "../../services/document-link.service.js";
+import { parseCteXml } from "../../services/cte-parser.service.js";
+import { autoHealCteRejection } from "../../services/cte-validation.service.js";
 import { writeAudit } from "../audit/audit.service.js";
 
 const importSchema = z.object({ xml: z.string().min(50).max(5_000_000) });
@@ -75,7 +77,15 @@ cteRouter.post(
   rateLimit({ key: "cte-import", max: 20 }),
   validate(importSchema),
   asyncHandler(async (request, response) => {
+    const parsed = parseCteXml(request.body.xml);
     const result = await importCteXml(request.company.id, request.body.xml);
+    const autoHeal =
+      !parsed.validation?.valid && request.body.cStat
+        ? await autoHealCteRejection(parsed, {
+            cStat: request.body.cStat,
+            xMotivo: request.body.xMotivo || "",
+          })
+        : null;
     await writeAudit({
       request,
       action: "cte.imported",
@@ -85,11 +95,15 @@ cteRouter.post(
       metadata: {
         cteAccessKey: result.cte.accessKey,
         linkedNfeCount: result.linkedNfeCount,
+        validationValid: parsed.validation?.valid ?? true,
+        validationErrorCount: parsed.validation?.errors?.length ?? 0,
       },
     });
     sendSuccess(response, {
       cte: { ...result.cte, rawXml: undefined },
       linkedNfeCount: result.linkedNfeCount,
+      validation: parsed.validation,
+      ...(autoHeal ? { autoHeal } : {}),
     }, 201);
   }),
 );

@@ -134,11 +134,11 @@ export const fiscalRouteCards: FiscalRouteCard[] = [
     key: "fechamento-fiscal",
     href: "/fechamento-fiscal",
     title: "Fechamento Fiscal",
-    description: "Painel mensal consolidado para entradas, saidas, impostos e divergencias por empresa.",
+    description: "Painel mensal consolidado para entradas, saídas, impostos e divergências por empresa.",
     status: "ready",
     statusLabel: "Pronto",
     icon: FileClock,
-    highlights: ["Consolidacao", "Divergencias", "Guia pendente"],
+    highlights: ["Consolidação", "Divergências", "Guia pendente"],
     actionLabel: "Abrir fechamento",
   },
   {

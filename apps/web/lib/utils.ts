@@ -55,3 +55,35 @@ export function formatPhone(raw: string): string {
   if (d.length === 11) return d.replace(/^(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3");
   return raw;
 }
+
+const PT_BR_WORD_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\bnao cadastrado\b/gi, "não cadastrado"],
+  [/\bnao cadastrada\b/gi, "não cadastrada"],
+  [/\bnao\b/gi, "não"],
+  [/\bsincronizacao\b/gi, "sincronização"],
+  [/\bintegracao\b/gi, "integração"],
+  [/\bmanifestacao\b/gi, "manifestação"],
+  [/\bdivergencia\b/gi, "divergência"],
+  [/\bapos\b/gi, "após"],
+  [/\bdisponivel\b/gi, "disponível"],
+  [/\boperacao\b/gi, "operação"],
+];
+
+function matchWordCase(source: string, target: string): string {
+  if (source === source.toUpperCase()) return target.toUpperCase();
+  if (source[0] && source[0] === source[0].toUpperCase()) {
+    return target.charAt(0).toUpperCase() + target.slice(1);
+  }
+  return target;
+}
+
+export function normalizePtBrText(text: string | null | undefined): string {
+  if (!text) return "";
+  let normalized = text;
+  for (const [pattern, replacement] of PT_BR_WORD_REPLACEMENTS) {
+    normalized = normalized.replace(pattern, (matched) =>
+      matchWordCase(matched, replacement),
+    );
+  }
+  return normalized;
+}

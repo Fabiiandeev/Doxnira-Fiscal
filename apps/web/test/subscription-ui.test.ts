@@ -5,7 +5,9 @@ import {
   errorPresentation,
   formatCycle,
   formatDate,
+  formatFeatureItem,
   formatMoney,
+  isEnabledFeature,
   planAction,
   statusPresentation,
   usagePresentation,
@@ -65,6 +67,36 @@ describe("apresentação da assinatura", () => {
 
   it("representa ilimitado sem números artificiais", () => {
     expect(usagePresentation({ unlimited: true, limit: null } as UsageItem).label).toBe("Ilimitado");
+  });
+
+  it("formata retenção de XML em meses e recursos booleanos/limites nulos com valor explícito", () => {
+    expect(formatFeatureItem("xml.retention.months", 12)).toBe("Retenção de XML: 12 meses");
+    expect(formatFeatureItem("xml.retention.months", 60)).toBe("Retenção de XML: 60 meses");
+    expect(formatFeatureItem("xml.retention.months", 1)).toBe("Retenção de XML: 1 mês");
+
+    const starterFeatures = {
+      "api.requests.monthly.limit": null,
+      "webhook.endpoints.limit": null,
+      "api.access": false,
+      "webhooks.access": false,
+      "nfe.emission": true,
+    };
+    expect(formatFeatureItem("api.requests.monthly.limit", null, starterFeatures)).toBe("Requisições de API por mês: Não incluso");
+    expect(isEnabledFeature(null, "api.requests.monthly.limit", starterFeatures)).toBe(false);
+    expect(formatFeatureItem("webhook.endpoints.limit", null, starterFeatures)).toBe("Endpoints de webhook: Não incluso");
+    expect(isEnabledFeature(null, "webhook.endpoints.limit", starterFeatures)).toBe(false);
+    expect(formatFeatureItem("nfe.emission", true, starterFeatures)).toBe("Emissão de NF-e: Incluído");
+
+    const businessFeatures = {
+      "api.requests.monthly.limit": null,
+      "webhook.endpoints.limit": null,
+      "api.access": true,
+      "webhooks.access": true,
+    };
+    expect(formatFeatureItem("api.requests.monthly.limit", null, businessFeatures)).toBe("Requisições de API por mês: Ilimitado");
+    expect(isEnabledFeature(null, "api.requests.monthly.limit", businessFeatures)).toBe(true);
+    expect(formatFeatureItem("webhook.endpoints.limit", null, businessFeatures)).toBe("Endpoints de webhook: Ilimitado");
+    expect(isEnabledFeature(null, "webhook.endpoints.limit", businessFeatures)).toBe(true);
   });
 
   it.each([

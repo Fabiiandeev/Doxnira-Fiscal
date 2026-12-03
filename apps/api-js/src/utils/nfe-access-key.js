@@ -25,7 +25,7 @@ export function isValidNfeAccessKey(value) {
   const year = Number(key.slice(2, 4));
   const currentYear = Number(String(new Date().getFullYear()).slice(-2));
   if (month < 1 || month > 12 || year < 6 || year > currentYear + 1) return false;
-  if (!["55", "57"].includes(key.slice(20, 22))) return false;
+  if (!["55", "57", "65"].includes(key.slice(20, 22))) return false;
   return calculateNfeAccessKeyDigit(key.slice(0, 43)) === Number(key[43]);
 }
 
@@ -35,6 +35,7 @@ export function buildMockNfeAccessKey({
   invoiceNumber,
   series = "1",
   model = "55",
+  tpEmis = "1",
   issuedAt = new Date(),
   seed = "",
 }) {
@@ -49,7 +50,8 @@ export function buildMockNfeAccessKey({
     BigInt(`0x${createHash("sha256").update(`${seed}:${invoiceNumber}`).digest("hex").slice(0, 12)}`) %
       100_000_000n,
   ).padStart(8, "0");
-  const normalizedModel = ["55", "57"].includes(String(model)) ? String(model) : "55";
-  const base = `${cuf}${aamm}${cnpj}${normalizedModel}${normalizedSeries}${number}1${numericCode}`;
+  const normalizedModel = ["55", "57", "65"].includes(String(model)) ? String(model) : "55";
+  const normalizedTpEmis = ["1", "6", "7", "9"].includes(String(tpEmis)) ? String(tpEmis) : "1";
+  const base = `${cuf}${aamm}${cnpj}${normalizedModel}${normalizedSeries}${number}${normalizedTpEmis}${numericCode}`;
   return `${base}${calculateNfeAccessKeyDigit(base)}`;
 }

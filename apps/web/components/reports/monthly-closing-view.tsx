@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { PageHeader } from "@/components/page-header";
+import { useCompanyContext } from "@/components/providers/company-provider";
 import { notify } from "@/components/toast-viewport";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,15 +30,17 @@ export function MonthlyClosingView() {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const queryClient = useQueryClient();
-  const companyId = getCompanyId();
+  const { activeCompanyId } = useCompanyContext();
+  const companyId = activeCompanyId ?? getCompanyId();
   const companyQuery = useQuery({
     queryKey: ["company", companyId],
     queryFn: () => getCompany(companyId!),
     enabled: Boolean(companyId),
   });
   const query = useQuery({
-    queryKey: ["monthly-closing", year, month],
+    queryKey: ["monthly-closing", companyId, year, month],
     queryFn: () => listMonthlyClosings(year, month),
+    enabled: Boolean(companyId),
   });
   const closing = query.data?.data[0];
   const hasStateRegistration = Boolean(
@@ -107,11 +110,26 @@ export function MonthlyClosingView() {
         description="Conferência baseada apenas em documentos REAL_SEFAZ, MANUAL_IMPORT ou ERP_IMPORT."
         icon={Calculator}
         action={
-          <div className="flex flex-wrap gap-2">
-            <select value={month} onChange={(event) => setMonth(Number(event.target.value))} className="h-10 rounded-xl border border-line bg-white px-3 text-xs font-bold">
-              {Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(new Date(2026, index, 1))}</option>)}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Mês de competência"
+              value={month}
+              onChange={(event) => setMonth(Number(event.target.value))}
+              className="h-11 rounded-xl border border-line bg-white px-3.5 text-xs font-bold capitalize text-ink"
+            >
+              {Array.from({ length: 12 }, (_, index) => (
+                <option key={index + 1} value={index + 1}>
+                  {new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(new Date(2026, index, 1))}
+                </option>
+              ))}
             </select>
-            <input type="number" value={year} onChange={(event) => setYear(Number(event.target.value))} className="h-10 w-24 rounded-xl border border-line bg-white px-3 text-xs font-bold" />
+            <input
+              aria-label="Ano de competência"
+              type="number"
+              value={year}
+              onChange={(event) => setYear(Number(event.target.value))}
+              className="h-11 w-24 rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink"
+            />
             <Button variant="lime" onClick={() => generate.mutate()} disabled={generate.isPending || iePending}>
               {generate.isPending ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Calculator className="h-4 w-4" />}
               Gerar fechamento
@@ -121,14 +139,14 @@ export function MonthlyClosingView() {
       />
 
       {(generate.error || action.error) && (
-        <Card className="mb-5 border-amber-200 bg-amber-50 p-4">
+        <Card className="mb-5 border-amber-300 bg-amber-50 p-4 text-amber-950">
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-            <div className="flex gap-3 text-amber-900">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+            <div className="flex gap-3 text-amber-950">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
               <div>
                 <p className="text-xs font-extrabold">Fechamento requer atenção</p>
                 <p className="mt-1 text-xs">{generate.error?.message || action.error?.message}</p>
-                <p className="mt-1 text-[10px] font-bold text-amber-700">código: {(generate.error as unknown as { code?: string })?.code || (action.error as unknown as { code?: string })?.code}</p>
+                <p className="mt-1 text-[10px] font-bold text-amber-800">código: {(generate.error as unknown as { code?: string })?.code || (action.error as unknown as { code?: string })?.code}</p>
               </div>
             </div>
               <Button variant="outline" size="sm" onClick={() => handleSmartError((generate.error as unknown as { code?: string; message?: string }) || (action.error as unknown as { code?: string; message?: string }))}>Corrigir automaticamente</Button>
@@ -136,21 +154,60 @@ export function MonthlyClosingView() {
         </Card>
       )}
       {iePending && (
-        <Card className="mb-5 border-amber-200 bg-amber-50 p-4">
-          <div className="flex gap-3 text-amber-900">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-            <div>
-              <p className="text-xs font-extrabold">Fechamento bloqueado</p>
-              <p className="mt-1 text-xs">
-                A Inscrição Estadual da empresa selecionada precisa ser validada na SEFAZ/SINTEGRA.
-              </p>
+        <Card className="mb-5 border-amber-300 bg-amber-50 p-4 text-amber-950" role="alert">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex gap-3 text-amber-950">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+              <div>
+                <p className="text-xs font-extrabold">Fechamento bloqueado</p>
+                <p className="mt-1 text-xs">
+                  A Inscrição Estadual da empresa selecionada precisa ser validada na SEFAZ/SINTEGRA.
+                </p>
+              </div>
             </div>
+            {companyId && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
+                onClick={() => router.push(`/companies/${companyId}/edit`)}
+              >
+                Validar Inscrição Estadual
+              </Button>
+            )}
           </div>
         </Card>
       )}
       {!closing ? (
         <Card className="grid min-h-72 place-items-center p-8 text-center">
-          <div><Calculator className="mx-auto h-8 w-8 text-subtle" /><p className="mt-4 text-sm font-extrabold">Nenhum fechamento para o período</p><p className="mt-2 text-xs text-subtle">Configure a empresa e gere o fechamento mensal.</p></div>
+          <div className="max-w-lg">
+            <Calculator className="mx-auto h-8 w-8 text-subtle" />
+            <p className="mt-4 text-sm font-extrabold">Nenhum fechamento para o período</p>
+            <p className="mt-2 text-xs text-subtle">Configure a empresa e gere o fechamento mensal.</p>
+            {iePending && (
+              <div className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-left text-amber-950">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <div className="flex-1">
+                    <p className="text-xs font-extrabold">Geração do fechamento bloqueada</p>
+                    <p className="mt-1 text-xs">
+                      A geração do fechamento está bloqueada porque a Inscrição Estadual não foi validada na SEFAZ/SINTEGRA.
+                    </p>
+                    {companyId && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mt-3 border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
+                        onClick={() => router.push(`/companies/${companyId}/edit`)}
+                      >
+                        Validar Inscrição Estadual
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </Card>
       ) : (
         <>

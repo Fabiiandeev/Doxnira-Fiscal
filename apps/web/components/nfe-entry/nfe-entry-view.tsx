@@ -72,20 +72,20 @@ const initialFilters: NfeEntryFilters = {
 const statusLabels: Record<string, string> = {
   SINCRONIZADA: "Sincronizada",
   XML_IMPORTADO: "XML importado",
-  PENDENTE_MANIFESTACAO: "Pendente manifestacao",
-  MANIFESTADA_CIENCIA: "Ciencia",
+  PENDENTE_MANIFESTACAO: "Pendente manifestação",
+  MANIFESTADA_CIENCIA: "Ciência",
   MANIFESTADA_CONFIRMACAO: "Confirmada",
   MANIFESTADA_DESCONHECIMENTO: "Desconhecida",
-  MANIFESTADA_NAO_REALIZADA: "Nao realizada",
-  PENDENTE_VALIDACAO: "Pendente validacao",
+  MANIFESTADA_NAO_REALIZADA: "Não realizada",
+  PENDENTE_VALIDACAO: "Pendente validação",
   PENDENTE_VINCULO_PRODUTOS: "Vincular produtos",
   PENDENTE_ESTOQUE: "Pendente estoque",
   PENDENTE_FINANCEIRO: "Pendente financeiro",
   ENTRADA_CONFIRMADA: "Entrada confirmada",
   CANCELADA: "Cancelada",
   IGNORADA: "Ignorada",
-  COM_DIVERGENCIA: "Com divergencia",
-  ESTOQUE_LANCADO: "Estoque lancado",
+  COM_DIVERGENCIA: "Com divergência",
+  ESTOQUE_LANCADO: "Estoque lançado",
   PENDING_REVIEW: "Aguardando revisão",
   READY_TO_POST: "Pronta para lançar",
   POSTED: "Estoque lançado",
@@ -302,12 +302,12 @@ export function NfeEntryView() {
   const action = useMutation({
     mutationFn: async (work: () => Promise<{ message?: string } | unknown>) => work(),
     onSuccess: (result) => {
-      const message = typeof result === "object" && result && "message" in result ? String((result as { message?: string }).message || "Acao concluida.") : "Acao concluida.";
+      const message = typeof result === "object" && result && "message" in result ? String((result as { message?: string }).message || "Ação concluída.") : "Ação concluída.";
       notify({ title: message });
       queryClient.invalidateQueries({ queryKey: ["nfe-entry"] });
       if (selectedId) queryClient.invalidateQueries({ queryKey: ["nfe-entry-detail", selectedId] });
     },
-    onError: (error) => notify({ title: "Acao nao concluida", description: (error as Error).message, tone: "error" }),
+    onError: (error) => notify({ title: "Ação não concluída", description: (error as Error).message, tone: "error" }),
   });
 
   const selected = detailQuery.data?.data;
@@ -370,7 +370,7 @@ export function NfeEntryView() {
         description: entry.accessKey,
       });
     } catch (error) {
-      notify({ title: "XML nao baixado", description: (error as Error).message, tone: "error" });
+      notify({ title: "XML não baixado", description: (error as Error).message, tone: "error" });
     }
   }
 
@@ -379,7 +379,7 @@ export function NfeEntryView() {
       const result = await getNfeEntryDanfe(entry.id);
       setDanfeArtifact(result.data);
     } catch (error) {
-      notify({ title: "DANFE nao carregado", description: (error as Error).message, tone: "error" });
+      notify({ title: "DANFE não carregado", description: (error as Error).message, tone: "error" });
     }
   }
 
@@ -426,7 +426,7 @@ export function NfeEntryView() {
         description: artifact.message || "Arquivo HTML preparado pela API.",
       });
     } catch (error) {
-      notify({ title: "DANFE nao carregado", description: (error as Error).message, tone: "error" });
+      notify({ title: "DANFE não carregado", description: (error as Error).message, tone: "error" });
     }
   }
 
@@ -444,7 +444,7 @@ export function NfeEntryView() {
         description: accessKey || cteId,
       });
     } catch (error) {
-      notify({ title: "CT-e nao carregado", description: (error as Error).message, tone: "error" });
+      notify({ title: "CT-e não carregado", description: (error as Error).message, tone: "error" });
     }
   }
 
@@ -502,7 +502,7 @@ export function NfeEntryView() {
       <PageHeader
         eyebrow="DF-e / Entrada"
         title="NF-e Entrada"
-        description="Documentos fiscais recebidos contra a empresa, com manifestacao, estoque, financeiro, CT-e e FiscalAI."
+        description="Documentos fiscais recebidos contra a empresa, com manifestação, estoque, financeiro, CT-e e FiscalAI."
         icon={Truck}
         action={
           <div className="flex flex-wrap gap-2">
@@ -521,10 +521,10 @@ export function NfeEntryView() {
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
         <SummaryCard label="Total sincronizadas" value={response.summary.total} icon={FileText} />
-        <SummaryCard label="Pendentes manifestacao" value={response.summary.pendingManifestation} icon={ShieldAlert} />
+        <SummaryCard label="Pendentes manifestação" value={response.summary.pendingManifestation} icon={ShieldAlert} />
         <SummaryCard label="Pendentes entrada" value={response.summary.pendingEntry} icon={PackageCheck} />
         <SummaryCard label="Entradas confirmadas" value={response.summary.confirmed} icon={CheckCircle2} />
-        <SummaryCard label="Com divergencia fiscal" value={response.summary.divergence} icon={AlertTriangle} />
+        <SummaryCard label="Com divergência fiscal" value={response.summary.divergence} icon={AlertTriangle} />
         <SummaryCard label="Canceladas" value={response.summary.cancelled} icon={Ban} />
       </div>
 
@@ -532,12 +532,12 @@ export function NfeEntryView() {
         <div className="grid gap-3 border-b border-line p-4 lg:grid-cols-[1.5fr_repeat(5,1fr)]">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
-            <Input value={filters.q} onChange={(event) => updateFilter("q", event.target.value)} className="pl-9" placeholder="Buscar fornecedor, CNPJ, chave ou numero" />
+            <Input value={filters.q} onChange={(event) => updateFilter("q", event.target.value)} className="pl-9" placeholder="Buscar fornecedor, CNPJ, chave ou número" />
           </div>
           <Input type="date" value={filters.startDate} onChange={(event) => updateFilter("startDate", event.target.value)} />
           <Input type="date" value={filters.endDate} onChange={(event) => updateFilter("endDate", event.target.value)} />
           <Input value={filters.supplier} onChange={(event) => updateFilter("supplier", event.target.value)} placeholder="Fornecedor" />
-          <Input value={filters.number} onChange={(event) => updateFilter("number", event.target.value)} placeholder="Numero" />
+          <Input value={filters.number} onChange={(event) => updateFilter("number", event.target.value)} placeholder="Número" />
           <Input value={filters.accessKey} onChange={(event) => updateFilter("accessKey", event.target.value)} placeholder="Chave" />
         </div>
         <div className="grid gap-3 border-b border-line p-4 lg:grid-cols-6">
@@ -546,22 +546,22 @@ export function NfeEntryView() {
             {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
           <select className="h-11 rounded-xl border border-line bg-white px-3 text-sm font-semibold" value={filters.manifestation} onChange={(event) => updateFilter("manifestation", event.target.value)}>
-            <option value="">Manifestacao</option>
+            <option value="">Manifestação</option>
             <option value="PENDENTE_MANIFESTACAO">Pendente</option>
-            <option value="MANIFESTADA_CIENCIA">Ciencia</option>
-            <option value="MANIFESTADA_CONFIRMACAO">Confirmacao</option>
+            <option value="MANIFESTADA_CIENCIA">Ciência</option>
+            <option value="MANIFESTADA_CONFIRMACAO">Confirmação</option>
             <option value="MANIFESTADA_DESCONHECIMENTO">Desconhecimento</option>
-            <option value="MANIFESTADA_NAO_REALIZADA">Nao realizada</option>
+            <option value="MANIFESTADA_NAO_REALIZADA">Não realizada</option>
           </select>
           <select className="h-11 rounded-xl border border-line bg-white px-3 text-sm font-semibold" value={filters.stock} onChange={(event) => updateFilter("stock", event.target.value)}>
             <option value="">Entrada estoque</option>
             <option value="PENDENTE_ESTOQUE">Pendente</option>
-            <option value="ESTOQUE_LANCADO">Lancado</option>
+            <option value="ESTOQUE_LANCADO">Lançado</option>
           </select>
-          <Input value={filters.series} onChange={(event) => updateFilter("series", event.target.value)} placeholder="Serie" />
-          <Input value={filters.minAmount} onChange={(event) => updateFilter("minAmount", event.target.value)} placeholder="Valor minimo" />
+          <Input value={filters.series} onChange={(event) => updateFilter("series", event.target.value)} placeholder="Série" />
+          <Input value={filters.minAmount} onChange={(event) => updateFilter("minAmount", event.target.value)} placeholder="Valor mínimo" />
           <div className="flex gap-2">
-            <Input value={filters.maxAmount} onChange={(event) => updateFilter("maxAmount", event.target.value)} placeholder="Valor maximo" />
+            <Input value={filters.maxAmount} onChange={(event) => updateFilter("maxAmount", event.target.value)} placeholder="Valor máximo" />
             <Button variant="outline" size="icon" title="Limpar filtros" onClick={() => setFilters(initialFilters)}>
               <X className="h-4 w-4" />
             </Button>
@@ -572,7 +572,7 @@ export function NfeEntryView() {
           <table className="w-full min-w-[1280px] text-left text-sm">
             <thead className="bg-muted/60 text-[11px] uppercase text-subtle">
               <tr>
-                {["Data emissao", "Fornecedor", "CNPJ", "Numero", "Serie", "Chave de acesso", "Valor total", "SEFAZ", "Manifestacao", "Entrada", "Acoes"].map((head) => (
+                {["Data emissão", "Fornecedor", "CNPJ", "Número", "Série", "Chave de acesso", "Valor total", "SEFAZ", "Manifestação", "Entrada", "Ações"].map((head) => (
                   <th key={head} className="border-b border-line px-4 py-3 font-extrabold">{head}</th>
                 ))}
               </tr>
@@ -606,8 +606,8 @@ export function NfeEntryView() {
                       <Button variant="ghost" size="icon" title="Confirmar entrada" onClick={() => critical("Confirmar entrada e movimentar estoque?", () => confirmNfeEntry(entry.id))}><PackageCheck className="h-4 w-4" /></Button>
                       <Button variant="ghost" size="icon" title="Vincular produtos" onClick={() => { setSelectedId(entry.id); action.mutate(() => autoLinkNfeEntryProducts(entry.id)); }}><Link2 className="h-4 w-4" /></Button>
                       <Button variant="ghost" size="icon" title="Gerar financeiro" onClick={() => critical("Gerar contas a pagar para esta NF-e?", () => generateNfeEntryPayables(entry.id))}><ReceiptText className="h-4 w-4" /></Button>
-                      <Button variant="ghost" size="icon" title="Ignorar documento" onClick={() => critical("Ignorar este documento no fluxo de entrada?", () => ignoreNfeEntry(entry.id, "Ignorado pelo usuario"))}><Ban className="h-4 w-4" /></Button>
-                      <Button variant="ghost" size="icon" title="Ver historico" onClick={() => setSelectedId(entry.id)}><History className="h-4 w-4" /></Button>
+                      <Button variant="ghost" size="icon" title="Ignorar documento" onClick={() => critical("Ignorar este documento no fluxo de entrada?", () => ignoreNfeEntry(entry.id, "Ignorado pelo usuário"))}><Ban className="h-4 w-4" /></Button>
+                      <Button variant="ghost" size="icon" title="Ver histórico" onClick={() => setSelectedId(entry.id)}><History className="h-4 w-4" /></Button>
                     </div>
                   </td>
                 </tr>
@@ -620,8 +620,8 @@ export function NfeEntryView() {
           <span className="text-subtle">{response.pagination.total} registro(s)</span>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Anterior</Button>
-            <span className="text-xs font-bold">Pagina {page} de {response.pagination.totalPages}</span>
-            <Button variant="outline" size="sm" disabled={page >= response.pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Proxima</Button>
+            <span className="text-xs font-bold">Página {page} de {response.pagination.totalPages}</span>
+            <Button variant="outline" size="sm" disabled={page >= response.pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Próxima</Button>
           </div>
         </div>
       </Card>
@@ -658,11 +658,11 @@ export function NfeEntryView() {
                 <Card className="p-4">
                   <div className="mb-3 flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" onClick={() => action.mutate(() => validateNfeEntry(selected.id))}>Validar entrada</Button>
-                    <Button size="sm" variant="outline" onClick={() => action.mutate(() => manifestNfeEntry(selected.id, "CIENCIA"))}>Ciencia</Button>
-                    <Button size="sm" variant="outline" onClick={() => action.mutate(() => manifestNfeEntry(selected.id, "CONFIRMACAO"))}>Confirmacao</Button>
-                    <Button size="sm" variant="outline" onClick={() => critical("Manifestar desconhecimento da operacao?", () => manifestNfeEntry(selected.id, "DESCONHECIMENTO"))}>Desconhecimento</Button>
-                    <Button size="sm" variant="outline" onClick={() => critical("Manifestar operacao nao realizada?", () => manifestNfeEntry(selected.id, "NAO_REALIZADA", "Operacao nao realizada pelo destinatario."))}>Nao realizada</Button>
-                    <Button size="sm" variant="lime" onClick={saveProductLinks}>Salvar vinculos</Button>
+                    <Button size="sm" variant="outline" onClick={() => action.mutate(() => manifestNfeEntry(selected.id, "CIENCIA"))}>Ciência</Button>
+                    <Button size="sm" variant="outline" onClick={() => action.mutate(() => manifestNfeEntry(selected.id, "CONFIRMACAO"))}>Confirmação</Button>
+                    <Button size="sm" variant="outline" onClick={() => critical("Manifestar desconhecimento da operação?", () => manifestNfeEntry(selected.id, "DESCONHECIMENTO"))}>Desconhecimento</Button>
+                    <Button size="sm" variant="outline" onClick={() => critical("Manifestar operação não realizada?", () => manifestNfeEntry(selected.id, "NAO_REALIZADA", "Operação não realizada pelo destinatário."))}>Não realizada</Button>
+                    <Button size="sm" variant="lime" onClick={saveProductLinks}>Salvar vínculos</Button>
                     <Button size="sm" variant="outline" onClick={() => action.mutate(() => prepareNfeEntryInventory(selected.id))}>Preparar estoque</Button>
                     <Button size="sm" variant="lime" disabled={selected.stockStatus !== "READY_TO_POST"} onClick={() => critical("Confirmar entrada e movimentar estoque?", () => postNfeEntryInventory(selected.id))}>Confirmar entrada</Button>
                     <Button size="sm" variant="outline" onClick={() => critical("Preparar este documento para SPED e SINTEGRA?", () => prepareNfeEntryBookkeeping(selected.id))}>Preparar SPED</Button>
@@ -710,7 +710,7 @@ export function NfeEntryView() {
                   <Card className="p-4">
                     <h3 className="font-extrabold">Alertas FiscalAI</h3>
                     <div className="mt-3 space-y-2">
-                      {!selected.alerts?.length && <p className="text-sm text-subtle">Nenhuma divergencia fiscal aberta.</p>}
+                      {!selected.alerts?.length && <p className="text-sm text-subtle">Nenhuma divergência fiscal aberta.</p>}
                       {selected.alerts?.map((alert) => (
                         <div key={alert.id} className="rounded-xl border border-line p-3">
                           <div className="flex items-center justify-between gap-3">
@@ -725,7 +725,7 @@ export function NfeEntryView() {
                   </Card>
 
                   <Card className="p-4">
-                    <h3 className="font-extrabold">Historico / Timeline</h3>
+                    <h3 className="font-extrabold">Histórico / Timeline</h3>
                     <div className="mt-3 space-y-3">
                       {selected.events?.map((event) => (
                         <div key={event.id} className="relative border-l-2 border-line pl-4">
@@ -761,7 +761,7 @@ export function NfeEntryView() {
                         <div key={link.id} className="flex items-start justify-between gap-3 rounded-xl bg-muted p-3 text-sm">
                           <div className="min-w-0">
                             <p className="font-bold">{link.cteEntry?.carrierName || "CT-e"}</p>
-                            <p className="truncate font-mono text-[10px] text-subtle">{link.cteEntry?.accessKey || "Chave nao informada"}</p>
+                            <p className="truncate font-mono text-[10px] text-subtle">{link.cteEntry?.accessKey || "Chave não informada"}</p>
                             <p className="text-subtle">Frete rateado: {formatCurrency(link.freightShare)}</p>
                           </div>
                           <div className="flex shrink-0 gap-1">

@@ -125,8 +125,70 @@ export function usagePresentation(item: UsageItem) {
   return { percentage, label: "Dentro do limite", tone: "normal" as const };
 }
 
-export function isEnabledFeature(value: boolean | number | string | null) {
-  return value === true || (typeof value === "number" && value > 0) || (typeof value === "string" && value.length > 0);
+export function isEnabledFeature(
+  value: boolean | number | string | null,
+  code?: string,
+  planFeatures?: Record<string, boolean | number | string | null>,
+) {
+  if (code === "api.requests.monthly.limit") {
+    if (typeof value === "number") return value > 0;
+    if (value === null) return planFeatures?.["api.access"] === true;
+  }
+  if (code === "webhook.endpoints.limit") {
+    if (typeof value === "number") return value > 0;
+    if (value === null) return planFeatures?.["webhooks.access"] === true;
+  }
+  return (
+    value === true ||
+    (typeof value === "number" && value > 0) ||
+    (typeof value === "string" && value.length > 0)
+  );
+}
+
+export function formatFeatureItem(
+  code: string,
+  value: boolean | number | string | null,
+  planFeatures?: Record<string, boolean | number | string | null>,
+): string {
+  const label = featureName(code);
+
+  if (code === "xml.retention.months" && typeof value === "number") {
+    return `${label}: ${value} ${value === 1 ? "mês" : "meses"}`;
+  }
+
+  if (code === "api.requests.monthly.limit") {
+    if (typeof value === "number" && value > 0) {
+      return `${label}: ${value.toLocaleString("pt-BR")}`;
+    }
+    if (value === null && planFeatures?.["api.access"] === true) {
+      return `${label}: Ilimitado`;
+    }
+    return `${label}: Não incluso`;
+  }
+
+  if (code === "webhook.endpoints.limit") {
+    if (typeof value === "number" && value > 0) {
+      return `${label}: ${value.toLocaleString("pt-BR")}`;
+    }
+    if (value === null && planFeatures?.["webhooks.access"] === true) {
+      return `${label}: Ilimitado`;
+    }
+    return `${label}: Não incluso`;
+  }
+
+  if (typeof value === "number") {
+    return `${label}: ${value.toLocaleString("pt-BR")}`;
+  }
+
+  if (typeof value === "boolean") {
+    return value ? `${label}: Incluído` : `${label}: Não incluso`;
+  }
+
+  if (typeof value === "string" && value.length > 0) {
+    return `${label}: ${value}`;
+  }
+
+  return `${label}: Não incluso`;
 }
 
 export function errorPresentation(error: unknown) {

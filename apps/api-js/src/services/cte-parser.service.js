@@ -1,6 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 
 import { AppError } from "../utils/app-error.js";
+import { extractTakerFromCte, validateCtePayload } from "./cte-validation.service.js";
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -50,6 +51,22 @@ export function parseCteXml(xml) {
   }
   const issuer = first(parsed, "emit") || {};
   const recipient = first(parsed, "dest") || {};
+  const rem = first(parsed, "rem") || null;
+  const exped = first(parsed, "exped") || null;
+  const receb = first(parsed, "receb") || null;
+  const toma3 = first(parsed, "toma3") || null;
+  const toma4 = first(parsed, "toma4") || null;
+  const indIEToma = value(first(parsed, "indIEToma"));
+  const versao = value(infCte?.["@_versao"]);
+  const modelo = value(first(parsed, "mod"));
+  const vTPrest = Number(value(first(parsed, "vTPrest")) || 0);
+  const componentes = findAll(parsed, "Comp")
+    .filter((item) => item && typeof item === "object")
+    .map((item) => ({
+      xNome: value(item.xNome),
+      vComp: Number(value(item.vComp) || 0),
+    }));
+
   const referencedNfeKeys = [
     ...new Set(
       [...findAll(parsed, "chave"), ...findAll(parsed, "chNFe")]
@@ -57,8 +74,34 @@ export function parseCteXml(xml) {
         .filter((key) => /^\d{44}$/.test(key || "")),
     ),
   ];
+
+  const tomador = extractTakerFromCte({
+    toma3,
+    toma4,
+    rem,
+    exped,
+    receb,
+    dest: recipient,
+    indIEToma,
+  });
+
+  const validation = validateCtePayload({
+    versao,
+    modelo,
+    tomador,
+    toma3,
+    toma4,
+    indIEToma,
+    componentes,
+    vTPrest,
+    totalAmount: vTPrest,
+    referencedNfeKeys,
+  });
+
   return {
     accessKey,
+    versao,
+    modelo,
     number: value(first(parsed, "nCT")),
     series: value(first(parsed, "serie")),
     emissionDate: value(first(parsed, "dhEmi")),
@@ -66,8 +109,11 @@ export function parseCteXml(xml) {
     issuerName: value(issuer.xNome),
     recipientCnpj: value(recipient.CNPJ || recipient.CPF),
     recipientName: value(recipient.xNome),
-    totalAmount: Number(value(first(parsed, "vTPrest")) || 0),
+    tomador,
+    componentes,
+    totalAmount: vTPrest,
     status: value(first(parsed, "cStat")) === "101" ? "CANCELLED" : "AUTHORIZED",
     referencedNfeKeys,
+    validation,
   };
 }
