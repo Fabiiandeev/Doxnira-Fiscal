@@ -1,4 +1,9 @@
 const INACTIVE_COD_SIT = new Set(["02", "04", "05"]);
+const VALID_SPED_UFS = new Set([
+  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA",
+  "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN",
+  "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+]);
 const TABLE_511_REGEX = /^[A-Z]{2}\d{6}$/; // Tabela 5.1.1 (8 chars: UF + 6 dígitos)
 const TABLE_52_REGEX = /^[A-Z]{2}\d{6}$/;  // Tabela 5.2 (8 chars: UF + 6 dígitos)
 const TABLE_53_REGEX = /^[A-Z]{2}\d{8}$/;  // Tabela 5.3 (10 chars: UF + 8 dígitos)
@@ -58,6 +63,12 @@ export function validateSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {})
   let currentD195 = false;
   let currentF200 = false;
   let current1900 = false;
+  let current1910 = false;
+  let retF200Total = 0;
+  let m200m600Total = 0;
+  let hasE113 = false;
+  let hasE115 = false;
+  let hasE116 = false;
 
   for (let i = 0; i < rawLines.length; i += 1) {
     const lineNum = i + 1;
@@ -276,9 +287,29 @@ export function validateSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {})
           record: reg,
           message: `Código de ajuste E111 inválido pela Tabela 5.1.1 (esperado 8 caracteres UF+6 dígitos): '${codAj}'.`,
         });
+      } else {
+        const ufPrefix = codAj.slice(0, 2);
+        const digit4 = codAj[3];
+        if (!VALID_SPED_UFS.has(ufPrefix)) {
+          errors.push({
+            code: "SPED_E111_UF_INVALID",
+            line: lineNum,
+            record: reg,
+            message: `Prefixo de UF '${ufPrefix}' inválido na Tabela 5.1.1 (E111): '${codAj}'.`,
+          });
+        }
+        if (!["0", "1", "2", "3", "4", "5"].includes(digit4)) {
+          errors.push({
+            code: "SPED_E111_FOURTH_DIGIT_INVALID",
+            line: lineNum,
+            record: reg,
+            message: `4º dígito '${digit4}' inválido no código E111 '${codAj}' (esperado 0 a 5 conforme Tabela 5.1.1).`,
+          });
+        }
       }
       e111Adjustments.push({ line: lineNum, codAj, value: vlAj });
     } else if (reg === "E112" || reg === "E113") {
+      if (reg === "E113") hasE113 = true;
       if ((recordCounts.get("E111") || 0) === 0) {
         errors.push({
           code: `SPED_${reg}_ORPHAN`,
@@ -288,6 +319,7 @@ export function validateSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {})
         });
       }
     } else if (reg === "E115") {
+      hasE115 = true;
       const codInf = String(fields[1] || "").trim().toUpperCase();
       if (!TABLE_52_REGEX.test(codInf)) {
         errors.push({
@@ -298,6 +330,7 @@ export function validateSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {})
         });
       }
     } else if (reg === "E116") {
+      hasE116 = true;
       const codOr = String(fields[1] || "").trim();
       const vlOr = parseSpedNumber(fields[2]);
       if (!codOr || Number.isNaN(vlOr) || vlOr < 0) {
@@ -313,13 +346,25 @@ export function validateSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {})
     // Bloco F — RET (EFD-Contribuições: F200, F205, F210)
     if (reg === "F200") {
       currentF200 = true;
-      const vlTotRec = parseSpedNumber(fields[7] ?? fields[6] ?? 0);
+      const vlTotRec = parseSpedNumber(fields[8] ?? fields[7] ?? fields[6] ?? 0);
       if (!fields[1] || !fields[2] || Number.isNaN(vlTotRec) || vlTotRec < 0) {
         errors.push({
           code: "SPED_RET_F200_INVALID",
           line: lineNum,
           record: reg,
           message: "Registro F200 (RET) exige IND_OPER, UNID_IMOB e valor de receita válidos.",
+        });
+      } else {
+        retF200Total = round2(retF200Total + vlTotRec);
+      }
+      // Valida alíquota RET (4% padrão ou 1% PMCMV) se presente no campo 12 (ALIQ_PIS/COFINS agregada)
+      const aliqRet = fields[12] ? parseSpedNumber(fields[12]) : null;
+      if (aliqRet !== null && !Number.isNaN(aliqRet) && aliqRet > 0 && ![1, 4].includes(aliqRet)) {
+        errors.push({
+          code: "SPED_RET_F200_RATE_INVALID",
+          line: lineNum,
+          record: reg,
+          message: `Alíquota RET (${aliqRet}%) inválida no F200: esperado 4% (padrão) ou 1% (PMCMV).`,
         });
       }
     } else if (reg === "F205" || reg === "F210") {
@@ -333,7 +378,13 @@ export function validateSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {})
       }
     }
 
-    // Bloco M — Ajustes EFD-Contribuições (M110, M220, M510, M620)
+    // Bloco M — Apuração e Ajustes EFD-Contribuições (M200, M600, M110, M220, M510, M620)
+    if (reg === "M200" || reg === "M600") {
+      const vlTot = parseSpedNumber(fields[1] ?? 0);
+      if (!Number.isNaN(vlTot) && vlTot > 0) {
+        m200m600Total = round2(m200m600Total + vlTot);
+      }
+    }
     if (["M110", "M220", "M510", "M620"].includes(reg)) {
       const indAj = String(fields[1] || "").trim();
       const vlAj = parseSpedNumber(fields[2]);
@@ -348,9 +399,10 @@ export function validateSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {})
       }
     }
 
-    // Bloco 1 — Sub-apuração estadual RET (1900 / 1920)
+    // Bloco 1 — Sub-apuração estadual RET (1900 / 1910 / 1920)
     if (reg === "1900") {
       current1900 = true;
+      current1910 = false;
       const indApur = String(fields[1] || "").trim();
       const descr = String(fields[2] || "").trim();
       if (!["3", "4", "5", "6", "7", "8"].includes(indApur) || !descr) {
@@ -361,13 +413,23 @@ export function validateSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {})
           message: "Registro 1900 exige IND_APUR_ICMS entre 3 e 8 e descrição complementar.",
         });
       }
-    } else if (reg === "1920") {
+    } else if (reg === "1910") {
       if (!current1900) {
+        errors.push({
+          code: "SPED_RET_1910_ORPHAN",
+          line: lineNum,
+          record: reg,
+          message: "Registro 1910 (período de sub-apuração) encontrado sem registro pai 1900.",
+        });
+      }
+      current1910 = true;
+    } else if (reg === "1920") {
+      if (!current1900 && !current1910) {
         errors.push({
           code: "SPED_RET_1920_ORPHAN",
           line: lineNum,
           record: reg,
-          message: "Registro 1920 (sub-apuração estadual) encontrado sem registro pai 1900.",
+          message: "Registro 1920 (sub-apuração estadual) encontrado sem registro pai 1900/1910.",
         });
       }
     }
@@ -433,6 +495,47 @@ export function validateSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {})
     }
   }
 
+  // Obrigatoriedade de filhos do E111 (4º dígito: 4 -> E115, 5 -> E116; 0/2 -> aviso E113)
+  for (const e111 of e111Adjustments) {
+    if (TABLE_511_REGEX.test(e111.codAj)) {
+      const d4 = e111.codAj[3];
+      if (d4 === "4" && !hasE115) {
+        errors.push({
+          code: "SPED_E111_DEDUCAO_REQUIRES_E115",
+          line: e111.line,
+          record: "E111",
+          message: `Ajuste E111 '${e111.codAj}' (4º dígito=4, Dedução) exige registro E115 correspondente.`,
+        });
+      }
+      if (d4 === "5" && !hasE116) {
+        errors.push({
+          code: "SPED_E111_DEBITO_ESPECIAL_REQUIRES_E116",
+          line: e111.line,
+          record: "E111",
+          message: `Ajuste E111 '${e111.codAj}' (4º dígito=5, Débito Especial) exige registro E116 correspondente.`,
+        });
+      }
+      if ((d4 === "0" || d4 === "2") && !hasE113) {
+        warnings.push({
+          code: "SPED_E111_RECOMMEND_E113",
+          line: e111.line,
+          record: "E111",
+          message: `Ajuste E111 '${e111.codAj}' recomenda detalhamento por documento fiscal em E113.`,
+        });
+      }
+    }
+  }
+
+  // Segregação RET (F200) vs apuração comum (M200/M600)
+  if (retF200Total > 0 && m200m600Total >= retF200Total) {
+    errors.push({
+      code: "SPED_RET_DUPLICATE_M200_M600",
+      line: 0,
+      record: "F200",
+      message: `Receita RET no F200 (R$ ${retF200Total.toFixed(2)}) não pode ser duplicada na apuração comum M200/M600 (R$ ${m200m600Total.toFixed(2)}).`,
+    });
+  }
+
   // Bloqueio explícito de duplicidade entre C197 e E111
   for (const c197 of c197Adjustments) {
     const duplicate = e111Adjustments.find(
@@ -483,4 +586,105 @@ export function buildSped9900AndBlock9(linesWithoutBlock9) {
   const totalLines = linesWithoutBlock9.length + block9.length + 1;
   block9.push(`|9999|${totalLines}|`);
   return [...linesWithoutBlock9, ...block9];
+}
+
+export function sanitizeSpedTextField(value) {
+  return String(value ?? "")
+    .replace(/\|/g, " ")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function autoFixSpedContent(content, { spedType = "EFD_ICMS_IPI" } = {}) {
+  const fixesApplied = [];
+  const rawLines = String(content ?? "")
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((line) => line.trim().length > 0);
+
+  if (rawLines.length === 0) {
+    return {
+      fixedContent: "",
+      fixesApplied,
+      validation: validateSpedContent("", { spedType }),
+    };
+  }
+
+  // 1. Enquadramento pipe |...| e remoção de filhos proibidos em C100 inativo (02/04/05) e Bloco 9 antigo
+  const cleanedRows = [];
+  let currentC100Sit = null;
+  for (let i = 0; i < rawLines.length; i += 1) {
+    let line = rawLines[i].trim();
+    if (!line.startsWith("|") || !line.endsWith("|")) {
+      line = `|${line.replace(/^\|+|\|+$/g, "")}|`;
+      fixesApplied.push({
+        code: "SPED_FIX_PIPE_BOUNDARY",
+        line: i + 1,
+        description: `Linha ${i + 1} enquadrada com delimitadores '|'.`,
+      });
+    }
+    const fields = line.slice(1, -1).split("|");
+    const reg = fields[0];
+
+    // Descarta bloco 9 antigo para reconstruir 9001/9900/9990/9999 com exatidão
+    if (reg === "9001" || reg === "9900" || reg === "9990" || reg === "9999") {
+      continue;
+    }
+
+    if (reg === "C100") {
+      currentC100Sit = fields[5] || "";
+      cleanedRows.push({ reg, fields });
+      continue;
+    }
+    if ((reg === "C170" || reg === "C190") && INACTIVE_COD_SIT.has(currentC100Sit)) {
+      fixesApplied.push({
+        code: "SPED_REMOVE_INACTIVE_C100_CHILD",
+        line: i + 1,
+        description: `Removido registro ${reg} filho de C100 com COD_SIT=${currentC100Sit}.`,
+      });
+      continue;
+    }
+
+    cleanedRows.push({ reg, fields });
+  }
+
+  // 2. Recalcula encerramentos de bloco (0990, C990, D990, E990, F990, H990, M990, 1990)
+  const blockCounts = new Map();
+  for (const row of cleanedRows) {
+    const block = row.reg[0];
+    blockCounts.set(block, (blockCounts.get(block) || 0) + 1);
+  }
+
+  const linesWithoutBlock9 = cleanedRows.map((row) => {
+    if (/^[0CDEFHM1]990$/.test(row.reg)) {
+      const expected = String(blockCounts.get(row.reg[0]) || 0);
+      if (row.fields[1] !== expected) {
+        fixesApplied.push({
+          code: `SPED_RECALC_${row.reg}`,
+          record: row.reg,
+          description: `Totalizador ${row.reg} recalculado de ${row.fields[1] || "vazio"} para ${expected}.`,
+        });
+        return `|${row.reg}|${expected}|`;
+      }
+    }
+    return `|${row.fields.join("|")}|`;
+  });
+
+  // 3. Reconstrói Bloco 9 (9001, 9900, 9990, 9999)
+  const rebuiltLines = buildSped9900AndBlock9(linesWithoutBlock9);
+  fixesApplied.push({
+    code: "SPED_REBUILD_BLOCK_9",
+    record: "9999",
+    description: `Bloco 9 (9900/9990/9999) recalculado para ${rebuiltLines.length} linha(s).`,
+  });
+
+  const fixedContent = `${rebuiltLines.join("\r\n")}\r\n`;
+  const validation = validateSpedContent(fixedContent, { spedType });
+
+  return {
+    fixedContent,
+    fixesApplied,
+    validation,
+  };
 }

@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { createHash } from "crypto";
+import { XMLParser } from "fast-xml-parser";
 import { z } from "zod";
 
 import { prisma } from "../../config/prisma.js";
@@ -10,8 +12,61 @@ import { asyncHandler, sendSuccess } from "../../utils/response.js";
 import { sanitizeXml } from "../../utils/sanitize-xml.js";
 import { importCteXml } from "../../services/document-link.service.js";
 import { parseCteXml } from "../../services/cte-parser.service.js";
-import { autoHealCteRejection } from "../../services/cte-validation.service.js";
+import { autoHealCteRejection, validateCtePayload } from "../../services/cte-validation.service.js";
 import { writeAudit } from "../audit/audit.service.js";
+
+const nfeXmlParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  removeNSPrefix: true,
+  parseTagValue: false,
+  trimValues: true,
+});
+
+function computeMod11(key43) {
+  let weight = 2;
+  let sum = 0;
+  for (let i = key43.length - 1; i >= 0; i -= 1) {
+    sum += Number(key43[i]) * weight;
+    weight = weight === 9 ? 2 : weight + 1;
+  }
+  const rem = sum % 11;
+  return String(rem === 0 || rem === 1 ? 0 : 11 - rem);
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+const fromNfeSchema = z.object({
+  nfeId: z.string().min(1).optional(),
+  nfeXml: z.string().min(50).max(5_000_000).optional(),
+  freightAmount: z.number().nonnegative().optional(),
+  rntrc: z.string().regex(/^\d{8}$/, "RNTRC deve ter 8 dígitos").optional(),
+  series: z.string().max(3).optional(),
+  number: z.string().max(9).optional(),
+}).refine((data) => Boolean(data.nfeId || data.nfeXml), {
+  message: "Informe nfeId ou nfeXml para gerar o CT-e.",
+});
+
+const cteEventSchema = z.object({
+  eventType: z.enum(["110111", "110110", "610110"]),
+  justification: z.string().trim().optional(),
+  xObs: z.string().trim().optional(),
+  corrections: z
+    .array(
+      z.object({
+        grupoAlterado: z.string().min(1),
+        campoAlterado: z.string().min(1),
+        valorAlterado: z.string().min(1),
+      }),
+    )
+    .optional(),
+});
 
 const importSchema = z.object({ xml: z.string().min(50).max(5_000_000) });
 const cteSelect = {
@@ -107,6 +162,309 @@ cteRouter.post(
     }, 201);
   }),
 );
+
+cteRouter.post(
+  "/from-nfe",
+  rateLimit({ key: "cte-from-nfe", max: 20 }),
+  validate(fromNfeSchema),
+  asyncHandler(async (request, response) => {
+    let nfeAccessKey = "";
+    let remCnpj = "";
+    let remName = "";
+    let remUf = "SP";
+    let destCnpj = "";
+    let destName = "";
+    let destUf = "SP";
+    let nfeTotal = 0;
+    let linkedNfeId = null;
+
+    if (request.body.nfeId) {
+      const nfeDoc = await prisma.fiscalDocument.findFirst({
+        where: { id: request.body.nfeId, companyId: request.company.id },
+        select: {
+          id: true,
+          accessKey: true,
+          issuerCnpj: true,
+          issuerName: true,
+          recipientDocument: true,
+          recipientName: true,
+          totalAmount: true,
+        },
+      });
+      if (!nfeDoc) throw new AppError("NF-e não encontrada.", "NFE_NOT_FOUND", 404);
+      linkedNfeId = nfeDoc.id;
+      nfeAccessKey = String(nfeDoc.accessKey || "");
+      remCnpj = String(nfeDoc.issuerCnpj || "").replace(/\D/g, "");
+      remName = nfeDoc.issuerName || "Remetente NF-e";
+      destCnpj = String(nfeDoc.recipientDocument || "").replace(/\D/g, "");
+      destName = nfeDoc.recipientName || "Destinatário NF-e";
+      nfeTotal = Number(nfeDoc.totalAmount || 0);
+    } else if (request.body.nfeXml) {
+      let parsedNfe;
+      try {
+        parsedNfe = nfeXmlParser.parse(request.body.nfeXml);
+      } catch {
+        throw new AppError("XML de NF-e inválido.", "NFE_XML_INVALID", 422);
+      }
+      const infNFe =
+        parsedNfe?.nfeProc?.NFe?.infNFe ||
+        parsedNfe?.NFe?.infNFe ||
+        parsedNfe?.infNFe;
+      if (!infNFe) {
+        throw new AppError("Tag <infNFe> não encontrada no XML de NF-e.", "NFE_XML_INVALID", 422);
+      }
+      nfeAccessKey = String(infNFe["@_Id"] || "").replace(/^NFe/, "");
+      remCnpj = String(infNFe.emit?.CNPJ || infNFe.emit?.CPF || "").replace(/\D/g, "");
+      remName = String(infNFe.emit?.xNome || "Remetente NF-e");
+      remUf = String(infNFe.emit?.enderEmit?.UF || "SP");
+      destCnpj = String(infNFe.dest?.CNPJ || infNFe.dest?.CPF || "").replace(/\D/g, "");
+      destName = String(infNFe.dest?.xNome || "Destinatário NF-e");
+      destUf = String(infNFe.dest?.enderDest?.UF || "SP");
+      nfeTotal = Number(infNFe.total?.ICMSTot?.vNF || 0);
+    }
+
+    const companyCnpj = String(request.company.cnpj || remCnpj || "00000000000191").replace(/\D/g, "").padStart(14, "0").slice(0, 14);
+    const now = new Date();
+    const aamm = `${String(now.getUTCFullYear()).slice(-2)}${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+    const series = String(request.body.series || "1").padStart(3, "0").slice(-3);
+    const number = String(request.body.number || Math.floor(100000 + Math.random() * 899999)).padStart(9, "0").slice(-9);
+    const cCT = String(Math.floor(10000000 + Math.random() * 89999999));
+    const key43 = `35${aamm}${companyCnpj}57${series}${number}1${cCT}`;
+    const accessKey = `${key43}${computeMod11(key43)}`;
+    const freightValue = Number(request.body.freightAmount ?? Math.max(round2FromNfe(nfeTotal * 0.05), 50));
+    const rntrc = request.body.rntrc || "12345678";
+    const dhEmi = now.toISOString();
+
+    const generatedXml = `<?xml version="1.0" encoding="UTF-8"?>
+<CTe xmlns="http://www.portalfiscal.inf.br/cte">
+  <infCte versao="4.00" Id="CTe${accessKey}">
+    <ide>
+      <cUF>35</cUF>
+      <mod>57</mod>
+      <serie>${Number(series)}</serie>
+      <nCT>${Number(number)}</nCT>
+      <dhEmi>${dhEmi}</dhEmi>
+      <tpEmis>1</tpEmis>
+      <tpAmb>2</tpAmb>
+      <toma3><toma>0</toma></toma3>
+    </ide>
+    <emit><CNPJ>${companyCnpj}</CNPJ><xNome>${escapeHtml(request.company.legalName || request.company.name || "Transportadora")}</xNome></emit>
+    <rem><CNPJ>${remCnpj || companyCnpj}</CNPJ><xNome>${escapeHtml(remName)}</xNome><enderReme><UF>${remUf}</UF></enderReme></rem>
+    <dest><CNPJ>${destCnpj || companyCnpj}</CNPJ><xNome>${escapeHtml(destName)}</xNome><enderDest><UF>${destUf}</UF></enderDest></dest>
+    <vPrest><vTPrest>${freightValue.toFixed(2)}</vTPrest><vRec>${freightValue.toFixed(2)}</vRec><Comp><xNome>FRETE VALOR</xNome><vComp>${freightValue.toFixed(2)}</vComp></Comp></vPrest>
+    <imp><ICMS><ICMS00><CST>00</CST><vBC>${freightValue.toFixed(2)}</vBC><pICMS>12.00</pICMS><vICMS>${(freightValue * 0.12).toFixed(2)}</vICMS></ICMS00></ICMS></imp>
+    <infCTeNorm>
+      <infDoc>${nfeAccessKey ? `<infNFe><chave>${nfeAccessKey}</chave></infNFe>` : ""}</infDoc>
+      <infModal versaoModal="4.00"><rodo><RNTRC>${rntrc}</RNTRC></rodo></infModal>
+    </infCTeNorm>
+  </infCte>
+</CTe>`;
+
+    const validation = validateCtePayload({
+      accessKey,
+      versao: "4.00",
+      modelo: "57",
+      tpEmis: "1",
+      rntrc,
+      toma3: { toma: "0" },
+      rem: { CNPJ: remCnpj || companyCnpj, xNome: remName, enderReme: { UF: remUf } },
+      vTPrest: freightValue,
+      vRec: freightValue,
+      componentes: [{ xNome: "FRETE VALOR", vComp: freightValue }],
+      referencedNfeKeys: nfeAccessKey ? [nfeAccessKey] : [],
+    });
+
+    const rawXmlHash = createHash("sha256").update(generatedXml).digest("hex");
+    const created = await prisma.transportDocument.create({
+      data: {
+        companyId: request.company.id,
+        accessKey,
+        number: String(Number(number)),
+        series: String(Number(series)),
+        emissionDate: now,
+        issuerCnpj: companyCnpj,
+        issuerName: request.company.legalName || request.company.name || "Transportadora",
+        recipientCnpj: destCnpj || remCnpj || null,
+        recipientName: destName || remName || null,
+        totalAmount: freightValue,
+        status: "DRAFT",
+        rawXml: generatedXml,
+        rawXmlHash,
+      },
+      select: cteSelect,
+    });
+
+    if (nfeAccessKey) {
+      await prisma.fiscalDocumentLink.create({
+        data: {
+          companyId: request.company.id,
+          cteDocumentId: created.id,
+          nfeDocumentId: linkedNfeId,
+          nfeAccessKey,
+          linkType: "CTE_FROM_NFE",
+          source: "MANUAL_GENERATION",
+        },
+      }).catch(() => {});
+    }
+
+    await writeAudit({
+      request,
+      action: "cte.generated_from_nfe",
+      companyId: request.company.id,
+      entityType: "TransportDocument",
+      entityId: created.id,
+      metadata: { accessKey, nfeAccessKey, freightValue },
+    });
+
+    sendSuccess(
+      response,
+      {
+        cte: { ...created, totalAmount: Number(created.totalAmount || 0) },
+        nfeAccessKey: nfeAccessKey || null,
+        validation,
+      },
+      201,
+    );
+  }),
+);
+
+function round2FromNfe(v) {
+  return Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
+}
+
+cteRouter.post(
+  "/:cteId/events",
+  rateLimit({ key: "cte-events", max: 30 }),
+  validate(cteEventSchema),
+  asyncHandler(async (request, response) => {
+    const cte = await findCte(request.company.id, request.params.cteId);
+    const { eventType, justification, xObs, corrections } = request.body;
+
+    if (eventType === "110111") {
+      if (!justification || justification.length < 15) {
+        throw new AppError(
+          "Cancelamento (110111) exige justificativa com pelo menos 15 caracteres.",
+          "CTE_EVENT_JUSTIFICATION_INVALID",
+          422,
+        );
+      }
+      await prisma.transportDocument.update({
+        where: { id: cte.id },
+        data: { status: "CANCELLED" },
+      });
+    } else if (eventType === "110110") {
+      if (!Array.isArray(corrections) || corrections.length === 0) {
+        throw new AppError(
+          "Carta de Correção (110110) exige ao menos um item em corrections (grupoAlterado, campoAlterado, valorAlterado).",
+          "CTE_CCE_CORRECTIONS_REQUIRED",
+          422,
+        );
+      }
+    } else if (eventType === "610110") {
+      if (!xObs || xObs.length < 15) {
+        throw new AppError(
+          "Prestação de Serviço em Desacordo (610110) exige xObs com pelo menos 15 caracteres.",
+          "CTE_DESACORDO_XOBS_INVALID",
+          422,
+        );
+      }
+    }
+
+    const eventNames = {
+      "110111": "Cancelamento",
+      "110110": "Carta de Correção Eletrônica (CC-e)",
+      "610110": "Prestação de Serviço em Desacordo",
+    };
+
+    const protocol = `135${Date.now().toString().slice(-12)}`;
+    await writeAudit({
+      request,
+      action: `cte.event.${eventType}`,
+      companyId: request.company.id,
+      entityType: "TransportDocument",
+      entityId: cte.id,
+      metadata: {
+        eventType,
+        eventName: eventNames[eventType],
+        protocol,
+        justification: justification || null,
+        xObs: xObs || null,
+        corrections: corrections || null,
+      },
+    });
+
+    sendSuccess(
+      response,
+      {
+        cteId: cte.id,
+        accessKey: cte.accessKey,
+        eventType,
+        eventName: eventNames[eventType],
+        protocol,
+        registeredAt: new Date().toISOString(),
+        status: eventType === "110111" ? "CANCELLED" : cte.status,
+      },
+      201,
+    );
+  }),
+);
+
+cteRouter.get("/:cteId/dacte", asyncHandler(async (request, response) => {
+  const cte = await findCte(request.company.id, request.params.cteId, true);
+  const formattedTotal = Number(cte.totalAmount || 0).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>DACTE - CT-e ${escapeHtml(cte.number || cte.accessKey)}</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color: #111827; }
+    .box { border: 1px solid #1f2937; padding: 12px; margin-bottom: 12px; border-radius: 4px; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; font-size: 13px; }
+    .label { font-size: 11px; color: #4b5563; text-transform: uppercase; }
+    .value { font-weight: 600; margin-top: 2px; }
+    .key { font-family: monospace; font-size: 13px; letter-spacing: 1px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1 style="margin:0;font-size:18px;">DACTE — Documento Auxiliar do CT-e (Mod. 57 / v4.00)</h1>
+      <div style="font-size:12px;color:#4b5563;">Status: ${escapeHtml(cte.status)}</div>
+    </div>
+    <div style="text-align:right;">
+      <div class="label">Número / Série</div>
+      <div class="value">${escapeHtml(cte.number || "-")} / ${escapeHtml(cte.series || "-")}</div>
+    </div>
+  </div>
+  <div class="box">
+    <div class="label">Chave de Acesso</div>
+    <div class="value key">${escapeHtml(cte.accessKey)}</div>
+  </div>
+  <div class="box grid">
+    <div><div class="label">Emitente</div><div class="value">${escapeHtml(cte.issuerName || "-")}</div><div>${escapeHtml(cte.issuerCnpj || "-")}</div></div>
+    <div><div class="label">Destinatário / Tomador</div><div class="value">${escapeHtml(cte.recipientName || "-")}</div><div>${escapeHtml(cte.recipientCnpj || "-")}</div></div>
+    <div><div class="label">Data de Emissão</div><div class="value">${escapeHtml(cte.emissionDate ? new Date(cte.emissionDate).toLocaleString("pt-BR") : "-")}</div></div>
+    <div><div class="label">Valor Total da Prestação (vTPrest)</div><div class="value">${escapeHtml(formattedTotal)}</div></div>
+  </div>
+</body>
+</html>`;
+
+  if (request.query.format === "json") {
+    return sendSuccess(response, {
+      cteId: cte.id,
+      accessKey: cte.accessKey,
+      html,
+    });
+  }
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
+  response.setHeader("Content-Disposition", `inline; filename="dacte-${cte.number || cte.id}.html"`);
+  return response.status(200).send(html);
+}));
 
 cteRouter.get("/:cteId", asyncHandler(async (request, response) => {
   sendSuccess(response, await findCte(request.company.id, request.params.cteId));
