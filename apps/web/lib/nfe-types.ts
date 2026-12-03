@@ -14,6 +14,7 @@ export type NfeListItem = {
   id: string;
   number: number | null;
   series: number | null;
+  modelo?: "55" | "65" | string;
   customerName: string | null;
   customerDocument: string | null;
   emissionDate: string | null;
@@ -26,6 +27,10 @@ export type NfeListItem = {
   operationType: string | null;
   canTransmit?: boolean;
   message?: string | null;
+  cStat?: string | null;
+  xMotivo?: string | null;
+  tpEmis?: string | null;
+  selfHealed?: boolean;
   cfop?: string | null;
   operationNature?: string | null;
 };
@@ -77,6 +82,11 @@ export type NfeActionResponse = {
   ok?: boolean;
   protocol?: string;
   accessKey?: string;
+  cStat?: string | null;
+  xMotivo?: string | null;
+  tpEmis?: string | null;
+  contingencyMode?: string | null;
+  selfHealing?: { applied?: boolean; [key: string]: unknown } | null;
   validation?: NfeValidationResult;
   financial?: {
     receivables: NfeReceivable[];
@@ -148,6 +158,16 @@ export type NfeItem = {
   cofinsBase?: string | number;
   cofinsRate?: string | number;
   cofinsAmount?: string | number;
+  fcpStAmount?: string | number | null;
+  ibsBase?: string | number | null;
+  ibsRate?: string | number | null;
+  ibsAmount?: string | number | null;
+  cbsBase?: string | number | null;
+  cbsRate?: string | number | null;
+  cbsAmount?: string | number | null;
+  isBase?: string | number | null;
+  isRate?: string | number | null;
+  isAmount?: string | number | null;
 };
 
 export type NfeTotal = {
@@ -183,6 +203,10 @@ export type NfeBilling = {
   meioPagamento: string | null;
   cartaoCnpj?: string | null;
   cartaoNumero?: string | null;
+  trocoAmount?: string | number | null;
+  tpIntegra?: string | null;
+  cardCnpj?: string | null;
+  cardAuthCode?: string | null;
   installments: NfeInstallment[];
 };
 
@@ -319,6 +343,8 @@ export type NfeDocumentDetail = {
   chaveAcesso?: string | null;
   protocolo?: string | null;
   cStat?: string | null;
+  tpEmis?: string | null;
+  selfHealed?: boolean;
   nRec?: string | null;
   xmlAssinado?: string | null;
   xmlTransmitido?: string | null;

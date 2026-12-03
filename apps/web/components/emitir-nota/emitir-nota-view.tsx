@@ -26,6 +26,7 @@ import {
   searchNfeProducts,
   transmitNfe,
   updateNfe,
+  updateNfeBilling,
   updateNfeItem,
   updateNfeTransport,
   validateNfe,
@@ -54,6 +55,7 @@ const POLLING_SEFAZ_STATUSES = new Set(["TRANSMITINDO", "PROCESSANDO_SEFAZ"]);
 const FINAL_SEFAZ_STATUSES = new Set(["AUTORIZADA", "REJEITADA", "CANCELADA", "DENEGADA", "INUTILIZADA"]);
 
 type NoteFormState = {
+  modelo: "55" | "65";
   cfop: string;
   finalidade: string;
   tipoOperacao: string;
@@ -75,7 +77,82 @@ type ItemFormState = {
   cst: string;
   csosn: string;
   origem: string;
+  fcpStAmount: string;
+  ibsBase: string;
+  ibsRate: string;
+  ibsAmount: string;
+  cbsBase: string;
+  cbsRate: string;
+  cbsAmount: string;
+  isBase: string;
+  isRate: string;
+  isAmount: string;
 };
+
+const modeloOptions = [
+  { value: "55", label: "55 - NF-e (Nota Fiscal Eletrônica)" },
+  { value: "65", label: "65 - NFC-e (Nota Fiscal de Consumidor Eletrônica)" },
+];
+
+function onlyDigits(value: unknown): string {
+  return String(value ?? "").replace(/\D/g, "");
+}
+
+function getContingencyBadge(tpEmis?: string | null): string | null {
+  if (tpEmis === "6") return "Contingência SVC-AN";
+  if (tpEmis === "7") return "Contingência SVC-RS";
+  if (tpEmis === "9") return "Contingência Offline NFC-e";
+  return null;
+}
+
+function isTaxReformVisible(note: NfeDocumentDetail): boolean {
+  if (note.ambiente === "2") return true;
+  const refDate = note.dataEmissao ? new Date(note.dataEmissao) : new Date();
+  return !Number.isNaN(refDate.getTime()) && refDate >= new Date("2026-01-01T00:00:00Z");
+}
+
+function validatePreventiveNote(form: NoteFormState, client: IntelligentClient | undefined): string[] {
+  const errors: string[] = [];
+  if (form.modelo === "65" && !["1", "4"].includes(form.indicadorPresenca)) {
+    errors.push("Para NFC-e (modelo 65), o indicador de presença (indPres) deve ser 1 (Presencial) ou 4 (Entrega em domicílio).");
+  }
+  if (client) {
+    const doc = onlyDigits(client.cnpj || client.cpf);
+    if (doc && doc.length !== 11 && doc.length !== 14) {
+      errors.push("CPF/CNPJ do destinatário inválido (deve ter 11 ou 14 dígitos).");
+    }
+    const ie = String(client.inscricaoEstadual ?? "").trim().toUpperCase();
+    if (ie && ie !== "ISENTO" && !/^\d{2,14}$/.test(ie)) {
+      errors.push("Inscrição Estadual do destinatário deve conter apenas dígitos ou 'ISENTO'.");
+    }
+    const cep = onlyDigits(client.cep);
+    if (cep && cep.length !== 8) {
+      errors.push("CEP do destinatário inválido (deve ter 8 dígitos).");
+    }
+  }
+  return errors;
+}
+
+function validatePreventiveItem(product: Product | undefined): string[] {
+  const errors: string[] = [];
+  if (!product) return errors;
+  const ncm = onlyDigits(product.ncm);
+  if (ncm && ncm.length !== 8) {
+    errors.push(`NCM inválido (${product.ncm}): deve conter exatamente 8 dígitos.`);
+  }
+  const cest = onlyDigits(product.cest);
+  if (cest && cest.length !== 7) {
+    errors.push(`CEST inválido (${product.cest}): deve conter exatamente 7 dígitos.`);
+  }
+  const ean = String(product.barcode ?? "").trim().toUpperCase();
+  if (ean && ean !== "SEM GTIN") {
+    const eanDigits = onlyDigits(ean);
+    if (![8, 12, 13, 14].includes(eanDigits.length)) {
+      errors.push(`GTIN/EAN inválido (${product.barcode}): deve ter 8, 12, 13 ou 14 dígitos ou 'SEM GTIN'.`);
+    }
+  }
+  return errors;
+}
 
 type LookupKind = "client" | "product" | "carrier";
 
@@ -119,6 +196,16 @@ function buildItemFormFromItem(note: NfeDocumentDetail | null, item: NfeItem): I
     cst: item.cst || "",
     csosn: item.csosn || "",
     origem: item.origem != null ? String(item.origem) : "0",
+    fcpStAmount: item.fcpStAmount != null ? String(item.fcpStAmount) : "",
+    ibsBase: item.ibsBase != null ? String(item.ibsBase) : "",
+    ibsRate: item.ibsRate != null ? String(item.ibsRate) : "",
+    ibsAmount: item.ibsAmount != null ? String(item.ibsAmount) : "",
+    cbsBase: item.cbsBase != null ? String(item.cbsBase) : "",
+    cbsRate: item.cbsRate != null ? String(item.cbsRate) : "",
+    cbsAmount: item.cbsAmount != null ? String(item.cbsAmount) : "",
+    isBase: item.isBase != null ? String(item.isBase) : "",
+    isRate: item.isRate != null ? String(item.isRate) : "",
+    isAmount: item.isAmount != null ? String(item.isAmount) : "",
   };
 }
 
@@ -593,11 +680,15 @@ function cfopOption(cfop: Cfop) {
 }
 
 function buildNoteForm(note: NfeDocumentDetail | null): NoteFormState {
+  const modelo: "55" | "65" = note?.modelo === "65" ? "65" : "55";
+  const rawIndPres = note?.indicadorPresenca || "1";
+  const indicadorPresenca = modelo === "65" && !["1", "4"].includes(rawIndPres) ? "1" : rawIndPres;
   return {
+    modelo,
     cfop: note?.cfop || "",
     finalidade: note?.finalidade || "1",
     tipoOperacao: note?.tipoOperacao || "1",
-    indicadorPresenca: note?.indicadorPresenca || "1",
+    indicadorPresenca,
     consumoFinal: note?.consumoFinal ? "1" : "0",
     pedidoRef: note?.pedidoRef || "",
     additionalInfo: note?.additionalInfo || "",
@@ -617,6 +708,16 @@ function emptyItemForm(note: NfeDocumentDetail | null): ItemFormState {
     cst: "",
     csosn: "",
     origem: "0",
+    fcpStAmount: "",
+    ibsBase: "",
+    ibsRate: "",
+    ibsAmount: "",
+    cbsBase: "",
+    cbsRate: "",
+    cbsAmount: "",
+    isBase: "",
+    isRate: "",
+    isAmount: "",
   };
 }
 
@@ -1019,10 +1120,19 @@ export function EmitirNotaView({
 
   async function saveNoteForm(options: { rethrow?: boolean } = {}) {
     if (!note) return;
+    const selectedClient = clients.find((c) => c.id === noteForm.destinatarioId);
+    const preventiveErrors = validatePreventiveNote(noteForm, selectedClient);
+    if (preventiveErrors.length > 0) {
+      const msg = preventiveErrors.join(" ");
+      setError(msg);
+      if (options.rethrow) throw new Error(msg);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       await updateNfe(note.id, {
+        modelo: noteForm.modelo,
         cfop: noteForm.cfop,
         finNFe: noteForm.finalidade,
         tpNF: noteForm.tipoOperacao,
@@ -1147,11 +1257,17 @@ export function EmitirNotaView({
 
   async function handleAddItem() {
     if (!note) return;
+    const selectedProduct = products.find((p) => p.id === itemForm.productId);
+    const preventiveErrors = validatePreventiveItem(selectedProduct);
+    if (preventiveErrors.length > 0) {
+      setError(preventiveErrors.join(" "));
+      return;
+    }
     const isEditing = Boolean(editingItemId);
     setSaving(true);
     setError(null);
     try {
-      const payload = {
+      const payload: Record<string, unknown> = {
         productId: itemForm.productId,
         cfop: itemForm.cfop,
         quantity: itemForm.quantity,
@@ -1161,6 +1277,17 @@ export function EmitirNotaView({
         csosn: itemForm.csosn,
         origem: itemForm.origem,
       };
+      if (itemForm.fcpStAmount !== "") payload.fcpStAmount = itemForm.fcpStAmount;
+      if (itemForm.ibsBase !== "") payload.ibsBase = itemForm.ibsBase;
+      if (itemForm.ibsRate !== "") payload.ibsRate = itemForm.ibsRate;
+      if (itemForm.ibsAmount !== "") payload.ibsAmount = itemForm.ibsAmount;
+      if (itemForm.cbsBase !== "") payload.cbsBase = itemForm.cbsBase;
+      if (itemForm.cbsRate !== "") payload.cbsRate = itemForm.cbsRate;
+      if (itemForm.cbsAmount !== "") payload.cbsAmount = itemForm.cbsAmount;
+      if (itemForm.isBase !== "") payload.isBase = itemForm.isBase;
+      if (itemForm.isRate !== "") payload.isRate = itemForm.isRate;
+      if (itemForm.isAmount !== "") payload.isAmount = itemForm.isAmount;
+
       if (editingItemId) {
         await updateNfeItem(note.id, editingItemId, payload);
       } else {
@@ -1171,6 +1298,23 @@ export function EmitirNotaView({
       setMessage(isEditing ? "Item atualizado." : "Item incluido.");
     } catch (err) {
       setError(err instanceof Error ? err.message : isEditing ? "Nao foi possivel atualizar o item." : "Nao foi possivel incluir o item.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveBilling(payload: Record<string, unknown>) {
+    if (!note) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await updateNfeBilling(note.id, payload);
+      await reloadNote();
+      setMessage("Cobrança e pagamento salvos.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Não foi possível salvar a cobrança.";
+      setError(msg);
+      throw err;
     } finally {
       setSaving(false);
     }
@@ -1323,7 +1467,7 @@ export function EmitirNotaView({
         )}
         {step === 3 && note && <TotaisPage note={note} goBack={goBack} goNext={goNext} onRecalculate={handleRecalculateTotals} recalculating={saving} />}
         {step === 4 && note && <TransportePage note={note} goBack={goBack} goNext={goNext} onSearchTransportadora={handleSearchTransportadora} onClearTransport={handleClearTransport} />}
-        {step === 5 && note && <CobrancaPage note={note} goBack={goBack} goNext={goNext} />}
+        {step === 5 && note && <CobrancaPage note={note} saving={saving} onSaveBilling={handleSaveBilling} goBack={goBack} goNext={goNext} />}
         {step === 6 && <ObservacoesPage goBack={goBack} goNext={goNext} />}
         {step === 7 && note && (
           <ReviewPage
@@ -1746,9 +1890,30 @@ function DadosPage({
           </div>
 
           <Panel title="Informacoes Adicionais">
-            <div className="grid gap-3 md:grid-cols-4">
+            <div className="grid gap-3 md:grid-cols-5">
+              <Field label="Modelo Fiscal" required>
+                <SelectControl
+                  value={form.modelo}
+                  options={modeloOptions}
+                  onChange={(value) => {
+                    const nextModelo = value === "65" ? "65" : "55";
+                    update("modelo", nextModelo);
+                    if (nextModelo === "65" && !["1", "4"].includes(form.indicadorPresenca)) {
+                      update("indicadorPresenca", "1");
+                    }
+                  }}
+                />
+              </Field>
               <Field label="Indicador de Presenca do Comprador" required>
-                <SelectControl value={form.indicadorPresenca} options={indicadorPresencaOptions} onChange={(value) => update("indicadorPresenca", value)} />
+                <SelectControl
+                  value={form.indicadorPresenca}
+                  options={
+                    form.modelo === "65"
+                      ? indicadorPresencaOptions.filter((opt) => opt.value === "1" || opt.value === "4")
+                      : indicadorPresencaOptions
+                  }
+                  onChange={(value) => update("indicadorPresenca", value)}
+                />
               </Field>
               <Field label="Consumidor Final" required>
                 <SelectControl value={form.consumoFinal} options={consumidorFinalOptions} onChange={(value) => update("consumoFinal", value as "0" | "1")} />
@@ -1900,11 +2065,50 @@ function ItensPage({
               <Field label="Vlr. Desconto">
                 <Control value={form.discountValue} onChange={(value) => update("discountValue", value)} />
               </Field>
+              <Field label="Vlr. FCP ST">
+                <Control value={form.fcpStAmount} onChange={(value) => update("fcpStAmount", value)} placeholder="0,00" />
+              </Field>
               <Field label="Valor Total">
                 <Control value={formatCurrency(previewTotal)} muted readOnly />
               </Field>
               <PrimaryButton icon={Plus} className="mb-0" onClick={onAddItem}>{saving ? "Incluindo..." : "Incluir Item"}</PrimaryButton>
             </div>
+            {isTaxReformVisible(note) && (
+              <div className="mt-4 rounded-md border border-[#dfe5ee] bg-[#f8fafc] p-3">
+                <div className="mb-2 text-[12px] font-bold text-[#0f172a]">
+                  Reforma Tributária (IBS / CBS / IS)
+                </div>
+                <div className="grid gap-3 md:grid-cols-3">
+                  <Field label="Base IBS">
+                    <Control value={form.ibsBase} onChange={(value) => update("ibsBase", value)} placeholder="0,00" />
+                  </Field>
+                  <Field label="Alíquota IBS (%)">
+                    <Control value={form.ibsRate} onChange={(value) => update("ibsRate", value)} placeholder="0,00" />
+                  </Field>
+                  <Field label="Valor IBS">
+                    <Control value={form.ibsAmount} onChange={(value) => update("ibsAmount", value)} placeholder="0,00" />
+                  </Field>
+                  <Field label="Base CBS">
+                    <Control value={form.cbsBase} onChange={(value) => update("cbsBase", value)} placeholder="0,00" />
+                  </Field>
+                  <Field label="Alíquota CBS (%)">
+                    <Control value={form.cbsRate} onChange={(value) => update("cbsRate", value)} placeholder="0,00" />
+                  </Field>
+                  <Field label="Valor CBS">
+                    <Control value={form.cbsAmount} onChange={(value) => update("cbsAmount", value)} placeholder="0,00" />
+                  </Field>
+                  <Field label="Base IS">
+                    <Control value={form.isBase} onChange={(value) => update("isBase", value)} placeholder="0,00" />
+                  </Field>
+                  <Field label="Alíquota IS (%)">
+                    <Control value={form.isRate} onChange={(value) => update("isRate", value)} placeholder="0,00" />
+                  </Field>
+                  <Field label="Valor IS">
+                    <Control value={form.isAmount} onChange={(value) => update("isAmount", value)} placeholder="0,00" />
+                  </Field>
+                </div>
+              </div>
+            )}
           </Panel>
 
           <ItemsTable expanded items={note.items} onDelete={onDeleteItem} onEdit={onEditItem} onCopy={onCopyItem} />
@@ -2247,7 +2451,19 @@ function TransportePage({
   );
 }
 
-function CobrancaPage({ note, goBack, goNext }: { note: NfeDocumentDetail; goBack: () => void; goNext: () => void }) {
+function CobrancaPage({
+  note,
+  saving,
+  onSaveBilling,
+  goBack,
+  goNext,
+}: {
+  note: NfeDocumentDetail;
+  saving: boolean;
+  onSaveBilling: (payload: Record<string, unknown>) => Promise<void>;
+  goBack: () => void;
+  goNext: () => void;
+}) {
   const paymentMethodOptions = [
     { value: "01", label: "01 - Dinheiro" },
     { value: "02", label: "02 - Cheque" },
@@ -2266,10 +2482,21 @@ function CobrancaPage({ note, goBack, goNext }: { note: NfeDocumentDetail; goBac
     { value: "90", label: "90 - Sem pagamento" },
     { value: "99", label: "99 - Outros" },
   ];
-  const [paymentIndicator, setPaymentIndicator] = useState("0");
-  const [paymentMethod, setPaymentMethod] = useState("15");
-  const [installmentCount, setInstallmentCount] = useState("1");
+  const tpIntegraOptions = [
+    { value: "", label: "Selecione" },
+    { value: "1", label: "1 - Pagamento integrado com o sistema de automação" },
+    { value: "2", label: "2 - Pagamento não integrado com o sistema de automação" },
+  ];
+  const [paymentIndicator, setPaymentIndicator] = useState(note.billing?.formaPagamento || "0");
+  const [paymentMethod, setPaymentMethod] = useState(note.billing?.meioPagamento || "15");
+  const [installmentCount, setInstallmentCount] = useState(String(note.billing?.installments?.length || 1));
   const [installmentInterval, setInstallmentInterval] = useState("30");
+  const [trocoAmount, setTrocoAmount] = useState(
+    note.billing?.trocoAmount != null ? String(note.billing.trocoAmount) : "",
+  );
+  const [tpIntegra, setTpIntegra] = useState(note.billing?.tpIntegra || "");
+  const [cardCnpj, setCardCnpj] = useState(note.billing?.cardCnpj || note.billing?.cartaoCnpj || "");
+  const [cardAuthCode, setCardAuthCode] = useState(note.billing?.cardAuthCode || note.billing?.cartaoNumero || "");
   const noteValue = Number(note.totals?.valorTotal || 0);
   const discountValue = Number(note.totals?.desconto || 0);
   const additionValue = 0;
@@ -2278,6 +2505,7 @@ function CobrancaPage({ note, goBack, goNext }: { note: NfeDocumentDetail; goBac
   const netValue = noteValue + additionValue;
   const isInstallment = paymentIndicator === "1";
   const isNoPayment = paymentMethod === "90";
+  const isElectronicPayment = ["03", "04", "17"].includes(paymentMethod);
   const count = isInstallment ? Math.max(1, Math.min(120, Number(installmentCount) || 1)) : 1;
   const installments = Array.from({ length: count }, (_, index) => {
     const baseValue = Math.floor((noteValue / count) * 100) / 100;
@@ -2295,6 +2523,20 @@ function CobrancaPage({ note, goBack, goNext }: { note: NfeDocumentDetail; goBac
       setPaymentIndicator(type);
       if (paymentMethod === "90") setPaymentMethod(type === "0" ? "01" : "15");
     }
+  }
+
+  async function persistBillingAndContinue() {
+    await onSaveBilling({
+      formaPagamento: isNoPayment ? "0" : paymentIndicator,
+      meioPagamento: paymentMethod,
+      valorPagamento: isNoPayment ? 0 : noteValue,
+      parcelas: isNoPayment ? 1 : count,
+      trocoAmount: trocoAmount !== "" ? parseMoneyInput(trocoAmount) : null,
+      tpIntegra: isElectronicPayment ? tpIntegra || null : null,
+      cardCnpj: isElectronicPayment ? onlyDigits(cardCnpj) || null : null,
+      cardAuthCode: isElectronicPayment ? cardAuthCode.trim() || null : null,
+    });
+    goNext();
   }
 
   return (
@@ -2316,12 +2558,28 @@ function CobrancaPage({ note, goBack, goNext }: { note: NfeDocumentDetail; goBac
           </div>
 
           {!isNoPayment && <div className="mt-4 rounded-lg border border-[#dfe5ee] bg-[#fbfcfe] p-4">
-            <div className={cn("grid gap-4", isInstallment ? "md:grid-cols-3" : "md:grid-cols-2")}>
+            <div className={cn("grid gap-4", isInstallment ? "md:grid-cols-4" : "md:grid-cols-3")}>
               <Field label="Meio de pagamento (tPag)" required>
                 <SelectControl value={paymentMethod} options={paymentMethodOptions.filter((option) => option.value !== "90")} onChange={setPaymentMethod} />
               </Field>
+              <Field label="Troco (vTroco)">
+                <Control value={trocoAmount} onChange={setTrocoAmount} placeholder="0,00" />
+              </Field>
               {isInstallment && <><Field label="Número de parcelas" required><Control value={installmentCount} onChange={setInstallmentCount} /></Field><Field label="Intervalo em dias" required><Control value={installmentInterval} onChange={setInstallmentInterval} /></Field></>}
             </div>
+            {isElectronicPayment && (
+              <div className="mt-4 grid gap-4 border-t border-[#e5eaf1] pt-4 md:grid-cols-3">
+                <Field label="Tipo de Integração (tpIntegra)" required>
+                  <SelectControl value={tpIntegra} options={tpIntegraOptions} onChange={setTpIntegra} />
+                </Field>
+                <Field label="CNPJ da Credenciadora / PIX">
+                  <Control value={cardCnpj} onChange={setCardCnpj} placeholder="Somente números (14 dígitos)" />
+                </Field>
+                <Field label="Código de Autorização (cAut)">
+                  <Control value={cardAuthCode} onChange={setCardAuthCode} placeholder="NSU / Código de autorização" />
+                </Field>
+              </div>
+            )}
             <div className="mt-4 flex items-center justify-between border-t border-[#e5eaf1] pt-4 text-[12px]"><span className="text-[#64748b]">Total informado no pagamento</span><span className="text-[18px] font-extrabold text-[#166a00]">{formatCurrency(noteValue)}</span></div>
           </div>}
 
@@ -2349,9 +2607,9 @@ function CobrancaPage({ note, goBack, goNext }: { note: NfeDocumentDetail; goBac
 
           <FooterNav
             left="Voltar para Transporte"
-            right="Continuar para Observações e Referências"
+            right={saving ? "Salvando..." : "Salvar e Continuar para Observações"}
             onLeft={goBack}
-            onRight={goNext}
+            onRight={() => void persistBillingAndContinue()}
           />
         </Panel>
       }
@@ -3517,6 +3775,9 @@ function TransmitirPage({ note, goBack, onTransmit }: { note: NfeDocumentDetail;
   const returnRecord = note.sefazReturn || null;
   const authorization = note.authorization || null;
   const isAuthorized = note.status === "AUTORIZADA" || Boolean(authorization);
+  const contingencyBadge = getContingencyBadge(note.tpEmis);
+  const currentCStat = authorization?.cStat || returnRecord?.cStat || note.cStat || null;
+  const currentXMotivo = authorization?.xMotivo || returnRecord?.xMotivo || note.xMotivo || null;
   const emitterRows = [
     { label: "Razao Social", value: note.emitente?.legalName || "Nao informada" },
     { label: "CNPJ", value: formatDocument(note.emitente?.cnpj) || "—" },
@@ -3549,6 +3810,28 @@ function TransmitirPage({ note, goBack, onTransmit }: { note: NfeDocumentDetail;
     <TwoColumnLayout
       main={
         <Panel title="Preparação para Transmissão" subtitle="Revise as informações abaixo antes de transmitir sua NF-e para a SEFAZ.">
+          {(note.selfHealed || contingencyBadge) && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-[#f0c66b] bg-[#fffaf0] px-3 py-2 text-[12px] text-[#92400e]">
+              {note.selfHealed && (
+                <span className="rounded bg-[#fef3c7] px-2 py-0.5 font-bold text-[#92400e]">
+                  Autocorreção aplicada
+                </span>
+              )}
+              {contingencyBadge && (
+                <span className="rounded bg-[#fee2e2] px-2 py-0.5 font-bold text-[#991b1b]">
+                  {contingencyBadge} (tpEmis {note.tpEmis})
+                </span>
+              )}
+              {(currentCStat || currentXMotivo) && (
+                <span>
+                  {currentCStat ? `cStat ${currentCStat}` : ""}
+                  {currentCStat && currentXMotivo ? " · " : ""}
+                  {currentXMotivo || ""}
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="grid gap-3 xl:grid-cols-3">
             <MiniTotalCard
               title="Resumo da Nota"

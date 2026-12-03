@@ -8,12 +8,14 @@ import {
 
 async function ensureDraftOwnedByCompany(id, companyId, res) {
   if (!companyId) {
-    res.status(400).json({ error: 'companyId é obrigatório' });
+    const error = 'companyId é obrigatório';
+    res.status(400).json({ error, message: error });
     return null;
   }
   const draft = await mdfeRepository.findDraftById(id, companyId);
   if (!draft) {
-    res.status(404).json({ error: 'Rascunho de MDF-e não encontrado para esta empresa' });
+    const error = 'Rascunho de MDF-e não encontrado para esta empresa';
+    res.status(404).json({ error, message: error });
     return null;
   }
   return draft;
@@ -24,8 +26,10 @@ export const mdfeController = {
     const { companyId } = req.params;
     const validation = validateMdfePayload(req.body || {});
     if (!validation.valid) {
+      const error = 'Payload de MDF-e inválido (v3.00a+)';
       return res.status(422).json({
-        error: 'Payload de MDF-e inválido (v3.00a+)',
+        error,
+        message: error,
         issues: validation.errors,
       });
     }
@@ -36,7 +40,10 @@ export const mdfeController = {
   async getDraft(req, res) {
     const { companyId, id } = req.params;
     const draft = await mdfeRepository.findDraftById(id, companyId);
-    if (!draft) return res.status(404).json({ error: 'Rascunho de MDF-e não encontrado' });
+    if (!draft) {
+      const error = 'Rascunho de MDF-e não encontrado';
+      return res.status(404).json({ error, message: error });
+    }
     return res.json(draft);
   },
 
@@ -58,14 +65,17 @@ export const mdfeController = {
     const { companyId, id } = req.params;
     const validation = validateMdfePayload(req.body || {});
     if (!validation.valid) {
+      const error = 'Payload de MDF-e inválido (v3.00a+)';
       return res.status(422).json({
-        error: 'Payload de MDF-e inválido (v3.00a+)',
+        error,
+        message: error,
         issues: validation.errors,
       });
     }
     const result = await mdfeRepository.updateDraft(id, companyId, req.body);
     if (result.count === 0) {
-      return res.status(400).json({ error: 'Rascunho não encontrado ou não está em estado DRAFT' });
+      const error = 'Rascunho não encontrado ou não está em estado DRAFT';
+      return res.status(400).json({ error, message: error });
     }
     return res.json({ message: 'Rascunho atualizado com sucesso' });
   },
@@ -74,7 +84,8 @@ export const mdfeController = {
     const { companyId, id } = req.params;
     const result = await mdfeRepository.deleteDraft(id, companyId);
     if (result.count === 0) {
-      return res.status(400).json({ error: 'Rascunho não encontrado ou não pode ser removido' });
+      const error = 'Rascunho não encontrado ou não pode ser removido';
+      return res.status(400).json({ error, message: error });
     }
     return res.status(204).send();
   },
@@ -138,8 +149,10 @@ export const mdfeController = {
       draft.unloadingState,
     );
     if (!routeValidation.valid) {
+      const error = 'Percurso de MDF-e inválido (infPercurso)';
       return res.status(422).json({
-        error: 'Percurso de MDF-e inválido (infPercurso)',
+        error,
+        message: error,
         issues: routeValidation.errors,
       });
     }
@@ -175,8 +188,10 @@ export const mdfeController = {
 
     const insuranceValidation = validateMdfeInsurance(req.body);
     if (!insuranceValidation.valid) {
+      const error = 'Dados de seguro de MDF-e inválidos';
       return res.status(422).json({
-        error: 'Dados de seguro de MDF-e inválidos',
+        error,
+        message: error,
         issues: insuranceValidation.errors,
       });
     }
@@ -192,8 +207,10 @@ export const mdfeController = {
 
     const insuranceValidation = validateMdfeInsurance(req.body);
     if (!insuranceValidation.valid) {
+      const error = 'Dados de seguro de MDF-e inválidos';
       return res.status(422).json({
-        error: 'Dados de seguro de MDF-e inválidos',
+        error,
+        message: error,
         issues: insuranceValidation.errors,
       });
     }

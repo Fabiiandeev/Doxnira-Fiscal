@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { notify } from "@/components/toast-viewport";
-import { apiFetch, getCompanyId } from "@/lib/api";
+import { ApiError, apiFetch, getCompanyId } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 
 type RejectedNfeItem = {
@@ -20,10 +20,38 @@ type RejectedNfeItem = {
   cStat?: string | number | null;
   codigoRejeicao?: string | number | null;
   xMotivo?: string | null;
+  message?: string | null;
   motivoRejeicao?: string | null;
   status?: string | null;
+  tpEmis?: string | null;
+  selfHealed?: boolean;
   updatedAt?: string | null;
 };
+
+function formatApiErrorDetails(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    const rawIssues = Array.isArray(err.issues) ? err.issues : Array.isArray(err.details) ? err.details : [];
+    const issueLines = rawIssues
+      .map((issue) => {
+        if (typeof issue === "string") return issue;
+        if (issue && typeof issue === "object") {
+          const rec = issue as Record<string, unknown>;
+          return String(rec.message || rec.description || rec.error || rec.code || "");
+        }
+        return "";
+      })
+      .filter(Boolean);
+    return issueLines.length > 0 ? `${err.message} (${issueLines.join("; ")})` : err.message;
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
+function getContingencyLabel(tpEmis?: string | null): string | null {
+  if (tpEmis === "6") return "Contingência SVC-AN";
+  if (tpEmis === "7") return "Contingência SVC-RS";
+  if (tpEmis === "9") return "Contingência Offline NFC-e";
+  return null;
+}
 
 function normalizeItems(payload: unknown): RejectedNfeItem[] {
   if (Array.isArray(payload)) return payload as RejectedNfeItem[];
@@ -57,7 +85,7 @@ export function RejectionsView() {
       const response = await apiFetch<unknown>(`/companies/${companyId}/nfe?status=REJEITADA`);
       setItems(normalizeItems(response));
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Erro ao carregar NF-es rejeitadas.";
+      const message = formatApiErrorDetails(err, "Erro ao carregar NF-es rejeitadas.");
       setError(message);
       setItems([]);
     } finally {
@@ -81,7 +109,7 @@ export function RejectionsView() {
       notify({ title: "NF-e revalidada com sucesso." });
       await loadRejections();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Falha ao revalidar NF-e.";
+      const message = formatApiErrorDetails(err, "Falha ao revalidar NF-e.");
       notify({ title: "Erro ao revalidar", description: message, tone: "error" });
     } finally {
       setBusyAction((prev) => ({ ...prev, [id]: undefined }));
@@ -100,7 +128,7 @@ export function RejectionsView() {
       notify({ title: "Autocorreção aplicada na NF-e." });
       await loadRejections();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Falha ao corrigir NF-e.";
+      const message = formatApiErrorDetails(err, "Falha ao corrigir NF-e.");
       notify({ title: "Erro ao corrigir", description: message, tone: "error" });
     } finally {
       setBusyAction((prev) => ({ ...prev, [id]: undefined }));
@@ -114,7 +142,7 @@ export function RejectionsView() {
       const numero = String(item.numero ?? item.number ?? "").toLowerCase();
       const chave = String(item.chaveAcesso ?? item.accessKey ?? "").toLowerCase();
       const cStat = String(item.cStat ?? item.codigoRejeicao ?? "").toLowerCase();
-      const xMotivo = String(item.xMotivo ?? item.motivoRejeicao ?? "").toLowerCase();
+      const xMotivo = String(item.xMotivo ?? item.message ?? item.motivoRejeicao ?? "").toLowerCase();
       return (
         numero.includes(term) ||
         chave.includes(term) ||
@@ -179,8 +207,9 @@ export function RejectionsView() {
                   const numero = item.numero ?? item.number ?? "-";
                   const chave = item.chaveAcesso ?? item.accessKey ?? "-";
                   const cStat = item.cStat ?? item.codigoRejeicao ?? "-";
-                  const xMotivo = item.xMotivo ?? item.motivoRejeicao ?? "Motivo não informado";
+                  const xMotivo = item.xMotivo ?? item.message ?? item.motivoRejeicao ?? "Motivo não informado";
                   const status = item.status ?? "REJEITADA";
+                  const contingencyLabel = getContingencyLabel(item.tpEmis);
                   const isBusy = Boolean(busyAction[item.id]);
 
                   return (
@@ -192,7 +221,15 @@ export function RejectionsView() {
                       </td>
                       <td className="px-4 py-3 text-sm">{xMotivo}</td>
                       <td className="px-4 py-3">
-                        <Badge variant="outline">{status}</Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="outline">{status}</Badge>
+                          {item.selfHealed && (
+                            <Badge variant="secondary">Autocorrigida</Badge>
+                          )}
+                          {contingencyLabel && (
+                            <Badge variant="secondary">{contingencyLabel}</Badge>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-sm">
                         {item.updatedAt ? formatDate(item.updatedAt) : "-"}
