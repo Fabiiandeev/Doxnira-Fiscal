@@ -27,5 +27,14 @@ router.delete('/drafts/:id/fiscal-documents/:linkId', mdfeController.removeFisca
 router.post('/drafts/:id/insurances', mdfeController.addInsurance);
 router.put('/drafts/:id/insurances', mdfeController.updateInsurance);
 
+// Pre-flight, Eventos SEFAZ (110112, 110111, 110114, 110115) e Downloads
+router.post('/drafts/:id/preflight', mdfeController.runPreflight);
+router.post('/drafts/:id/close', mdfeController.closeDraft);
+router.post('/drafts/:id/cancel', mdfeController.cancelDraft);
+router.post('/drafts/:id/events/driver', mdfeController.addDriverEvent);
+router.post('/drafts/:id/events/dfe', mdfeController.addDfeEvent);
+router.get('/drafts/:id/xml', mdfeController.downloadXml);
+router.get('/drafts/:id/damdfe', mdfeController.downloadDamdfe);
+
 export const mdfeRouter = router;
 export default router;

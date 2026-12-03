@@ -1,28 +1,14 @@
 import { prisma } from '../../config/prisma.js';
+import {
+  isValidCpf,
+  isValidPlate,
+  validateMdfeInfDoc,
+  validateMdfeInsurance,
+  validateMdfeRouteStates,
+  validateMdfeTotals,
+} from '../../services/mdfe-validation.service.js';
 
-const CPF_REGEX = /^\d{11}$/;
-const RNTRC_REGEX = /^\d{6,20}$/;
-
-/**
- * Valida CPF brasileiro (11 dígitos numéricos).
- * @param {string} cpf
- * @returns {boolean}
- */
-function isValidCpf(cpf) {
-  if (!cpf || !CPF_REGEX.test(String(cpf))) return false;
-  const digitos = String(cpf).split('').map(Number);
-  if (new Set(digitos).size === 1) return false;
-  let soma = 0;
-  for (let i = 0; i < 9; i++) soma += digitos[i] * (10 - i);
-  let resto = soma % 11;
-  const dv1 = resto < 2 ? 0 : 11 - resto;
-  if (dv1 !== digitos[9]) return false;
-  soma = 0;
-  for (let i = 0; i < 10; i++) soma += digitos[i] * (11 - i);
-  resto = soma % 11;
-  const dv2 = resto < 2 ? 0 : 11 - resto;
-  return dv2 === digitos[10];
-}
+const RNTRC_REGEX = /^\d{8}$/;
 
 /**
  * Engine de validação prévia (pre-flight check) do MDF-e.
@@ -40,8 +26,8 @@ export async function runPreflightValidation(companyId, mdfeDraftId) {
       unloadingCities: { orderBy: { sequence: 'asc' } },
       vehicles: true,
       drivers: true,
-      fiscalDocumentLinks: true,
-      insurances: true
+      fiscalDocuments: true,
+      insurances: { include: { endorsements: true } }
     }
   });
 
@@ -51,34 +37,57 @@ export async function runPreflightValidation(companyId, mdfeDraftId) {
 
   const issues = [];
 
-  // 1. Exigir ao menos 1 documento fiscal vinculado
-  const fiscalDocs = draft.fiscalDocumentLinks || [];
+  // 1. Exigir ao menos 1 documento fiscal vinculado e validar chaves 44 dígitos + duplicidade (cStat 665)
+  const fiscalDocs = draft.fiscalDocuments || [];
   if (fiscalDocs.length === 0) {
     issues.push({
       code: 'MDFE_NO_FISCAL_DOCUMENTS',
       title: 'Nenhum documento fiscal vinculado',
       message: 'O MDF-e deve conter ao menos 1 documento fiscal (NF-e ou CT-e) vinculado.',
       severity: 'blocking',
-      field: 'fiscalDocumentLinks',
+      field: 'fiscalDocuments',
       canAutoFix: false,
       suggestedAction: 'Vincule ao menos uma NF-e ou CT-e ao rascunho.'
     });
+  } else {
+    const infDocCheck = validateMdfeInfDoc(fiscalDocs);
+    for (const err of infDocCheck.errors) {
+      issues.push({
+        code: err.code,
+        title: 'Documento fiscal vinculado inválido',
+        message: err.message,
+        severity: 'blocking',
+        field: err.field,
+        canAutoFix: err.cStat === '665',
+        suggestedAction: 'Corrija ou remova a chave de acesso inválida/duplicada.'
+      });
+    }
   }
 
-  // 2. Coerência de UFs: loadingState e primeira cidade de descarregamento
-  const firstRouteState = (draft.routeStates || [])[0];
+  // 2. Coerência de UFs e Percurso (delegando para validateMdfeRouteStates — grafo de fronteiras cStat 662 + IBGE cStat 612)
+  const routeStates = draft.routeStates || [];
   const firstUnloadingCity = (draft.unloadingCities || [])[0];
-  if (draft.loadingState && firstRouteState && draft.loadingState !== firstRouteState.stateCode) {
+  const routeCheck = validateMdfeRouteStates(
+    routeStates,
+    draft.loadingState,
+    draft.unloadingState,
+    {
+      loadingCityCode: draft.loadingCityCode,
+      unloadingCityCode: firstUnloadingCity?.cityCode,
+    }
+  );
+  for (const err of routeCheck.errors) {
     issues.push({
-      code: 'MDFE_LOADING_STATE_MISMATCH',
-      title: 'UF de carregamento diverge do percurso',
-      message: `A UF de carregamento (${draft.loadingState}) não confere com a primeira UF do percurso (${firstRouteState.stateCode}).`,
+      code: err.code,
+      title: 'Inconsistência na rota ou percurso',
+      message: err.message,
       severity: 'blocking',
-      field: 'loadingState',
+      field: err.field,
       canAutoFix: false,
-      suggestedAction: 'Alinhe a UF de carregamento com a primeira UF do percurso.'
+      suggestedAction: 'Ajuste UF de carregamento, descarregamento, código IBGE ou UFs de percurso.'
     });
   }
+
   if (draft.unloadingState && firstUnloadingCity && draft.unloadingState !== firstUnloadingCity.stateCode) {
     issues.push({
       code: 'MDFE_UNLOADING_STATE_MISMATCH',
@@ -91,8 +100,7 @@ export async function runPreflightValidation(companyId, mdfeDraftId) {
     });
   }
 
-  // 3. Ordenação geográfica/lexicográfica do percurso (sequence)
-  const routeStates = draft.routeStates || [];
+  // 3. Ordenação de sequência do percurso
   for (let i = 1; i < routeStates.length; i++) {
     if (routeStates[i].sequence <= routeStates[i - 1].sequence) {
       issues.push({
@@ -111,7 +119,7 @@ export async function runPreflightValidation(companyId, mdfeDraftId) {
   // 4. Veículos & Condutores
   const vehicles = draft.vehicles || [];
   const drivers = draft.drivers || [];
-  const hasTractionVehicle = vehicles.some((v) => v.plate && v.plate.trim().length > 0);
+  const hasTractionVehicle = vehicles.some((v) => v.plate && v.plate.trim().length > 0 && (v.vehicleRole || 'TRACAO') === 'TRACAO');
   if (!hasTractionVehicle) {
     issues.push({
       code: 'MDFE_NO_VEHICLE',
@@ -123,17 +131,43 @@ export async function runPreflightValidation(companyId, mdfeDraftId) {
       suggestedAction: 'Cadastre ao menos um veículo de tração.'
     });
   }
-  if (vehicles.length > 0 && vehicles.some((v) => v.rntrc && !RNTRC_REGEX.test(String(v.rntrc)))) {
+  const trailers = vehicles.filter((v) => String(v.vehicleRole || '').toUpperCase() === 'REBOQUE');
+  if (trailers.length > 3) {
     issues.push({
-      code: 'MDFE_INVALID_RNTRC',
-      title: 'RNTRC inválido',
-      message: 'O RNTRC do veículo deve conter apenas dígitos numéricos.',
-      severity: 'warning',
-      field: 'vehicles.rntrc',
+      code: 'MDFE_RODO_MAX_TRAILERS',
+      title: 'Limite de reboques excedido',
+      message: `Máximo de 3 reboques permitido no modal rodoviário (informado: ${trailers.length}).`,
+      severity: 'blocking',
+      field: 'vehicles',
       canAutoFix: false,
-      suggestedAction: 'Corrija o RNTRC do veículo.'
+      suggestedAction: 'Remova reboques excedentes (máximo 3).'
     });
   }
+  for (const v of vehicles) {
+    if (v.plate && !isValidPlate(v.plate)) {
+      issues.push({
+        code: 'MDFE_VEHICLE_PLATE_INVALID',
+        title: 'Placa de veículo inválida',
+        message: `Placa "${v.plate}" inválida. Utilize padrão antigo (AAA0000) ou Mercosul (AAA0A00).`,
+        severity: 'blocking',
+        field: 'vehicles.plate',
+        canAutoFix: false,
+        suggestedAction: 'Corrija a placa do veículo.'
+      });
+    }
+    if (v.rntrc && !RNTRC_REGEX.test(String(v.rntrc).replace(/\D/g, ''))) {
+      issues.push({
+        code: 'MDFE_INVALID_RNTRC',
+        title: 'RNTRC inválido',
+        message: 'O RNTRC do veículo deve conter exatamente 8 dígitos numéricos.',
+        severity: 'blocking',
+        field: 'vehicles.rntrc',
+        canAutoFix: false,
+        suggestedAction: 'Informe o RNTRC com exatamente 8 dígitos.'
+      });
+    }
+  }
+
   const activeDrivers = drivers.filter((d) => d.isActive !== false);
   if (activeDrivers.length === 0) {
     issues.push({
@@ -160,12 +194,64 @@ export async function runPreflightValidation(companyId, mdfeDraftId) {
     }
   }
 
-  // 5. Cálculo de totais: peso bruto e valor total concatenando documentos vinculados
-  let totalGrossWeight = 0;
-  let totalDocumentValue = 0;
+  // 5. Cálculo e validação de totais (cStat 686)
+  let calcGrossWeight = 0;
+  let calcDocumentValue = 0;
   for (const doc of fiscalDocs) {
-    if (doc.grossWeight) totalGrossWeight += Number(doc.grossWeight);
-    if (doc.documentValue) totalDocumentValue += Number(doc.documentValue);
+    if (doc.grossWeight) calcGrossWeight += Number(doc.grossWeight);
+    if (doc.documentValue) calcDocumentValue += Number(doc.documentValue);
+  }
+  const declaredValue = draft.totalCargoValue != null ? Number(draft.totalCargoValue) : calcDocumentValue;
+  const declaredWeight = draft.totalGrossWeight != null ? Number(draft.totalGrossWeight) : calcGrossWeight;
+  if (fiscalDocs.length > 0) {
+    const totCheck = validateMdfeTotals(
+      {
+        vCarga: declaredValue,
+        qCarga: declaredWeight,
+        cUnid: draft.cargoUnit || '01',
+      },
+      fiscalDocs
+    );
+    for (const err of totCheck.errors) {
+      issues.push({
+        code: err.code,
+        title: 'Totalizador de carga inválido',
+        message: err.message,
+        severity: 'blocking',
+        field: err.field,
+        canAutoFix: true,
+        suggestedAction: 'Recalcule vCarga e qCarga a partir dos documentos vinculados.'
+      });
+    }
+  }
+
+  // 6. Validação de Seguro (<seg>): obrigatório quando houver CT-e ou tpEmit=1
+  const insurances = draft.insurances || [];
+  const hasCte = fiscalDocs.some((d) => String(d.documentType || '').toUpperCase() === 'CTE');
+  const isTransportProvider = ['1', 'PRESTADOR', 'ETC'].includes(String(draft.issuerType || '').toUpperCase());
+  if ((hasCte || isTransportProvider) && insurances.length === 0) {
+    issues.push({
+      code: 'MDFE_INSURANCE_REQUIRED',
+      title: 'Seguro de carga obrigatório',
+      message: 'O seguro de carga (<seg>) é obrigatório para prestador de serviço de transporte ou MDF-e com CT-e vinculado.',
+      severity: 'blocking',
+      field: 'insurances',
+      canAutoFix: false,
+      suggestedAction: 'Cadastre a seguradora, apólice e número de averbação.'
+    });
+  } else if (insurances.length > 0) {
+    const segCheck = validateMdfeInsurance(insurances);
+    for (const err of segCheck.errors) {
+      issues.push({
+        code: err.code,
+        title: 'Dados de seguro inválidos',
+        message: err.message,
+        severity: 'blocking',
+        field: err.field,
+        canAutoFix: false,
+        suggestedAction: 'Corrija os dados de seguradora, apólice e averbação.'
+      });
+    }
   }
 
   const blockingIssuesCount = issues.filter((i) => i.severity === 'blocking').length;

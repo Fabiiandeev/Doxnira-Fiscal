@@ -2,18 +2,23 @@ import { apiFetch, getCompanyId } from "@/lib/api";
 
 export type MdfeAntiCstat663Result = {
   conflictDetected: boolean;
-  closedCount?: number;
-  closedMdfeIds?: string[];
+  autoClosedCount?: number;
+  closedDraftIds?: string[];
+  cStatPrevented?: string | null;
   message?: string;
 };
 
 export type MdfeVehicle = {
   id: string;
+  vehicleRole?: "TRACAO" | "REBOQUE" | string;
   plate?: string;
   placa?: string;
+  plateState?: string | null;
+  renavam?: string | null;
   rntrc?: string | null;
+  tareWeight?: number | string | null;
+  capacityKg?: number | string | null;
   uf?: string | null;
-  tareKg?: number | null;
   antiCstat663?: MdfeAntiCstat663Result;
 };
 
@@ -27,15 +32,21 @@ export type MdfeDraft = {
   id: string;
   companyId: string;
   status: string;
-  series?: number | null;
-  number?: number | null;
+  series?: string | number | null;
+  number?: string | number | null;
+  accessKey?: string | null;
+  protocol?: string | null;
+  authorizedAt?: string | null;
   loadingState: string;
   unloadingState: string;
+  loadingCityCode?: string | null;
   modal?: string | null;
-  emitterType?: string | null;
-  transporterType?: string | null;
+  tpEmis?: string | null;
+  issuerType?: string | null;
+  carrierType?: string | null;
   totalCargoValue?: number | string | null;
   totalGrossWeight?: number | string | null;
+  cargoUnit?: string | null;
   vehicles?: MdfeVehicle[];
   drivers?: MdfeDriver[];
   updatedAt?: string;
@@ -46,6 +57,17 @@ export type MdfeListResponse = {
   items?: MdfeDraft[];
   data?: MdfeDraft[];
   total?: number;
+};
+
+export type MdfePreflightResult = {
+  isValid: boolean;
+  issues: Array<{
+    code: string;
+    title: string;
+    message: string;
+    severity: string;
+    field?: string | null;
+  }>;
 };
 
 function getActiveCompanyId() {
@@ -167,4 +189,69 @@ export async function updateMdfeInsurance(id: string, payload: Record<string, un
     method: "PUT",
     body: JSON.stringify(payload),
   });
+}
+
+export async function runMdfePreflight(id: string): Promise<MdfePreflightResult> {
+  const companyId = getActiveCompanyId();
+  return apiFetch<MdfePreflightResult>(`/companies/${companyId}/mdfe/drafts/${id}/preflight`, {
+    method: "POST",
+  });
+}
+
+export async function closeMdfe(
+  id: string,
+  payload: { closingState: string; closingCityCode: string; closingCity?: string; closingDate?: string },
+): Promise<unknown> {
+  const companyId = getActiveCompanyId();
+  return apiFetch(`/companies/${companyId}/mdfe/drafts/${id}/close`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function cancelMdfe(id: string, justification: string): Promise<unknown> {
+  const companyId = getActiveCompanyId();
+  return apiFetch(`/companies/${companyId}/mdfe/drafts/${id}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ justification }),
+  });
+}
+
+export async function addMdfeDriverEvent(id: string, payload: { cpf: string; name: string }): Promise<unknown> {
+  const companyId = getActiveCompanyId();
+  return apiFetch(`/companies/${companyId}/mdfe/drafts/${id}/events/driver`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function addMdfeDfeEvent(
+  id: string,
+  payload: { accessKey: string; unloadingCityCode?: string; documentValue?: number; grossWeight?: number },
+): Promise<unknown> {
+  const companyId = getActiveCompanyId();
+  return apiFetch(`/companies/${companyId}/mdfe/drafts/${id}/events/dfe`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getMdfeXmlUrl(id: string): string {
+  const companyId = getActiveCompanyId();
+  return `/api/companies/${companyId}/mdfe/drafts/${id}/xml`;
+}
+
+export function getMdfeDamdfeUrl(id: string): string {
+  const companyId = getActiveCompanyId();
+  return `/api/companies/${companyId}/mdfe/drafts/${id}/damdfe`;
+}
+
+export async function downloadMdfeXml(id: string): Promise<void> {
+  const url = getMdfeXmlUrl(id);
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export async function downloadMdfeDamdfe(id: string): Promise<void> {
+  const url = getMdfeDamdfeUrl(id);
+  window.open(url, "_blank", "noopener,noreferrer");
 }

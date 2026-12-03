@@ -1,8 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { ALLOWED_TRANSITIONS } from '../../src/modules/mdfe/mdfe-lifecycle.service.js';
+import {
+  ALLOWED_TRANSITIONS,
+  addDfeToAuthorized,
+  addDriverToAuthorized,
+  cancelMdfe,
+  closeMdfe,
+} from '../../src/modules/mdfe/mdfe-lifecycle.service.js';
 
-describe('MDF-e lifecycle state machine', () => {
+describe('MDF-e lifecycle state machine & SEFAZ events (110111, 110112, 110114, 110115)', () => {
   it('should allow DRAFT -> PENDING_VALIDATION', () => {
     assert.ok(ALLOWED_TRANSITIONS.DRAFT.includes('PENDING_VALIDATION'));
   });
@@ -19,24 +25,34 @@ describe('MDF-e lifecycle state machine', () => {
     assert.ok(ALLOWED_TRANSITIONS.READY_TO_TRANSMIT.includes('AUTHORIZED'));
   });
 
-  it('should allow AUTHORIZED -> CLOSED', () => {
+  it('should allow AUTHORIZED -> CLOSED and CANCELLED', () => {
     assert.ok(ALLOWED_TRANSITIONS.AUTHORIZED.includes('CLOSED'));
-  });
-
-  it('should allow AUTHORIZED -> CANCELLED', () => {
     assert.ok(ALLOWED_TRANSITIONS.AUTHORIZED.includes('CANCELLED'));
   });
 
-  it('should not allow CLOSED -> any', () => {
+  it('should not allow CLOSED/CANCELLED -> any or backwards transitions', () => {
     assert.deepStrictEqual(ALLOWED_TRANSITIONS.CLOSED, []);
-  });
-
-  it('should not allow CANCELLED -> any', () => {
     assert.deepStrictEqual(ALLOWED_TRANSITIONS.CANCELLED, []);
-  });
-
-  it('should not allow backwards transitions', () => {
     assert.ok(!ALLOWED_TRANSITIONS.VALIDATED.includes('DRAFT'));
     assert.ok(!ALLOWED_TRANSITIONS.AUTHORIZED.includes('VALIDATED'));
+  });
+
+  it('closeMdfe (110112) should reject missing or mismatched IBGE 7-digit city code', async () => {
+    await assert.rejects(
+      () => closeMdfe('c1', 'd1', { closingState: 'SP', closingCityCode: '3304557' }),
+      /não pertence à UF SP/i,
+    );
+  });
+
+  it('cancelMdfe (110111) should reject justification shorter than 15 chars', async () => {
+    await assert.rejects(
+      () => cancelMdfe('c1', 'd1', { justification: 'curta' }),
+      /mínimo 15 caracteres/i,
+    );
+  });
+
+  it('should export addDriverToAuthorized (110114) and addDfeToAuthorized (110115)', () => {
+    assert.strictEqual(typeof addDriverToAuthorized, 'function');
+    assert.strictEqual(typeof addDfeToAuthorized, 'function');
   });
 });
