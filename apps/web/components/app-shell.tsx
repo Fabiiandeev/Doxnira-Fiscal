@@ -191,6 +191,8 @@ const navGroups: NavGroup[] = [
     label: "Contabilidade",
     icon: BarChart2,
     items: [
+      { label: "Portal do Contador", href: "/portal-contador", icon: Building2 },
+      { label: "Meu Contador", href: "/accountant/my-accountant", icon: Handshake },
       { label: "Dashboard Contador", href: "/accountant", icon: BarChart2 },
       { label: "Documentos Fiscais", href: "/accountant/documents", icon: FileText },
       { label: "Ranking de Risco", href: "/accountant/risk-ranking", icon: Shield },

@@ -16,11 +16,11 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **Etapa 3 (Prioritária) — Portal do Contador Completo (0% — iniciando)** na branch `feat/portal-contador-completo`.
+- **Etapa 4 (Final) — Restante dos Menus + Seeds de Exemplo (0% — iniciando)** na branch `feat/menus-completos-e-seeds`.
 
 ## Onde parei
-- **Última entrega concluída:** Etapa 2 — Módulo NF-e + Boleto + Webhook + Alerta de Liquidação (`boletos`, `boleto_events`, `receivables`, `webhook_logs`, 9 status, FEBRABAN + PIX EMV, `POST /api/webhooks/boleto` idempotente, simulação pago/liquidado, integração NF-e + `/boletos` + banner no `AppShell`, 7/7 testes unitários + builds 0 erros).
-- **Próximo passo exato:** Completar o **Portal do Contador** (convite/vínculo em Contabilidade > Meu Contador com checkboxes de permissão + revogação 1 clique, login/rota dedicada `/portal-contador`, Dashboard do Escritório e Painel da Empresa com 6 abas — incluindo Financeiro somente leitura e download ZIP real).
+- **Última entrega concluída:** Etapa 3 — Portal do Contador Completo (`AccountantInvitation`, `AccountantMonthlyChecklist`, `AccountantMessage`, `AccountantDownloadLog`, ZIP real `PK\x03\x04`, 7 checkboxes de permissões, revogação imediata 1 clique, Financeiro somente leitura, `/accountant/my-accountant` e `/portal-contador` em 6 abas, 4/4 testes unitários + builds 0 erros).
+- **Próximo passo exato:** Enriquecer Dashboard (cards de boletos/atalhos rápidos), conectar páginas faltantes de Commerce/PDV, Marketplaces, Operação e Contabilidade cliente (Plano de Contas/DRE/Fluxo de Caixa/OFX) + atualizar `prisma/seed.ts` com os dados de exemplo pedidos (1 empresa, 5 produtos, 3 clientes, 5 notas, 1 contador vinculado, 3 boletos: 1 enviado, 1 vencido, 1 liquidado).
 
 ## O que falta fazer
 - [x] **Trava 1:** Verificar Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)
@@ -31,9 +31,9 @@
   - [x] Bloco Pagamento na emissão de NF-e ("Emitir NF-e + Gerar Boleto" e "Emitir só NF-e") + aba "Boleto Vinculado" no detalhe da NF-e
   - [x] Endpoint público `POST /api/webhooks/boleto` com validação de assinatura, idempotência por `event_id`, `webhook_logs`, baixa automática em Contas a Receber + Fluxo de Caixa + Alerta interno na Central de Notificações
   - [x] Tela `/boletos` (Fiscal > Boletos e Financeiro > Boletos) com filtros, baixa manual com motivo/auditoria, linha do tempo, logs de webhook e botões "Simular webhook de pago" / "Simular webhook de liquidado"
-- [ ] **Etapa 3 (Prioritária):** **Portal do Contador** completo:
-  - [ ] Fluxo de convite/vínculo em Contabilidade > Meu Contador + checkboxes de permissões + revogação 1 clique com log
-  - [ ] Login/rota dedicada (`/portal-contador` ou `/contador`), Dashboard do Escritório e Painel da Empresa em 6 abas (Fiscal com ZIP real, Apuração/Guias, SPED/Checklist, Financeiro **somente leitura**, Documentos, Comunicação/Histórico de downloads)
+- [x] **Etapa 3 (Prioritária):** **Portal do Contador** completo:
+  - [x] Fluxo de convite/vínculo em Contabilidade > Meu Contador + checkboxes de permissões + revogação 1 clique com log
+  - [x] Login/rota dedicada (`/portal-contador` ou `/contador`), Dashboard do Escritório e Painel da Empresa em 6 abas (Fiscal com ZIP real, Apuração/Guias, SPED/Checklist, Financeiro **somente leitura**, Documentos, Comunicação/Histórico de downloads)
 - [ ] **Etapa 4:** Completar restante dos menus (Dashboard com cards de boletos/canais, Commerce/PDV/Cupons/Carrinho Abandonado, Marketplaces, Operação, Contabilidade cliente DRE/Balancete/OFX) + seeds de exemplo (1 empresa, 5 produtos, 3 clientes, 5 notas, 1 contador vinculado, 3 boletos)
 
 ## O que foi testado / O que não foi testado

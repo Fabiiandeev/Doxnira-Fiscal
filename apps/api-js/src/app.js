@@ -36,6 +36,12 @@ import { accountantMonthlyClosingRouter } from "./modules/accountant/accountant-
 import { fiscalBookPreparationRouter } from "./modules/accountant/fiscal-book-preparation.routes.js";
 import { fiscalExportRouter } from "./modules/accountant/fiscal-export.routes.js";
 import { companyDocumentRequestsRouter } from "./modules/accountant/company-document-requests.routes.js";
+import { companyAccountantLinksRouter } from "./modules/accountant/company-accountant-links.routes.js";
+import {
+  accountantCompanyPortalRouter,
+  accountantPortalRouter,
+  accountantPublicRouter,
+} from "./modules/accountant/accountant-portal.routes.js";
 import { mdfeRouter } from "./modules/mdfe/mdfe.routes.js";
 import { transportadorasRouter } from "./modules/transportadoras/transportadoras.routes.js";
 import { nfeValidationRouter } from "./modules/nfe-validation/nfe-validation.routes.js";
@@ -107,14 +113,18 @@ companyApiRouter.use("/:companyId/mdfe", mdfeRouter);
 companyApiRouter.use("/:companyId/boletos", boletosRouter);
 companyApiRouter.use("/:companyId/receivables", receivablesRouter);
 companyApiRouter.use("/:companyId/fiscal-ai", fiscalAiCompanyRouter);
+companyApiRouter.use("/:companyId/accountant-links", companyAccountantLinksRouter);
 companyApiRouter.use("/:companyId", companyDocumentRequestsRouter);
 app.use("/api/subscription", requireAuth, requireSubscriptionCompanyContext, subscriptionRouter);
 app.use("/api/internal/subscriptions", requireAuth, internalSubscriptionRouter);
 app.use("/api/internal/fiscal-auditor", requireAuth, fiscalAuditorRouter);
+app.use("/api/accountant", accountantPublicRouter);
+app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, accountantCompanyPortalRouter);
 app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, accountantDocumentsRouter);
 app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, accountantMonthlyClosingRouter);
 app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, fiscalBookPreparationRouter);
 app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, fiscalExportRouter);
+app.use("/api/accountant", requireAuth, accountantPortalRouter);
 app.use("/api/accountant", requireAuth, accountantRouter);
 app.use("/api/cfops", requireAuth, cfopsRouter);
 app.use(notFoundMiddleware);
