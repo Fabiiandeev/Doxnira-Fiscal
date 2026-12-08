@@ -16,11 +16,11 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **Etapa 4 (Final) — Restante dos Menus + Seeds de Exemplo (0% — iniciando)** na branch `feat/menus-completos-e-seeds`.
+- **Todas as 4 etapas do Prompt Master V2 concluídas na `master`** (100% das entregas locais implementadas, migradas no banco local e validadas com 0 erros).
 
 ## Onde parei
-- **Última entrega concluída:** Etapa 3 — Portal do Contador Completo (`AccountantInvitation`, `AccountantMonthlyChecklist`, `AccountantMessage`, `AccountantDownloadLog`, ZIP real `PK\x03\x04`, 7 checkboxes de permissões, revogação imediata 1 clique, Financeiro somente leitura, `/accountant/my-accountant` e `/portal-contador` em 6 abas, 4/4 testes unitários + builds 0 erros).
-- **Próximo passo exato:** Enriquecer Dashboard (cards de boletos/atalhos rápidos), conectar páginas faltantes de Commerce/PDV, Marketplaces, Operação e Contabilidade cliente (Plano de Contas/DRE/Fluxo de Caixa/OFX) + atualizar `prisma/seed.ts` com os dados de exemplo pedidos (1 empresa, 5 produtos, 3 clientes, 5 notas, 1 contador vinculado, 3 boletos: 1 enviado, 1 vencido, 1 liquidado).
+- **Última entrega concluída:** Etapa 4 — Dashboard com cards de Boletos + Atalhos Rápidos, telas reais para Commerce/Marketplaces/Operação/Financeiro (incluindo conciliação CSV/OFX, Curva ABC, DRE e Fluxo de Caixa) e script de seed idempotente `apps/api-js/scripts/seed-demo-v2.js` executado em `ns_fiscal_test` (99/99 testes passando, 0 erros de build).
+- **Próximo passo exato:** Subir em homologação/produção com credenciais reais (SEFAZ A1, banco remoto via `prisma migrate deploy`, provedor real de boleto/e-mail/WhatsApp e OAuth de marketplaces).
 
 ## O que falta fazer
 - [x] **Trava 1:** Verificar Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)
@@ -34,11 +34,19 @@
 - [x] **Etapa 3 (Prioritária):** **Portal do Contador** completo:
   - [x] Fluxo de convite/vínculo em Contabilidade > Meu Contador + checkboxes de permissões + revogação 1 clique com log
   - [x] Login/rota dedicada (`/portal-contador` ou `/contador`), Dashboard do Escritório e Painel da Empresa em 6 abas (Fiscal com ZIP real, Apuração/Guias, SPED/Checklist, Financeiro **somente leitura**, Documentos, Comunicação/Histórico de downloads)
-- [ ] **Etapa 4:** Completar restante dos menus (Dashboard com cards de boletos/canais, Commerce/PDV/Cupons/Carrinho Abandonado, Marketplaces, Operação, Contabilidade cliente DRE/Balancete/OFX) + seeds de exemplo (1 empresa, 5 produtos, 3 clientes, 5 notas, 1 contador vinculado, 3 boletos)
+- [x] **Etapa 4:** Completar restante dos menus (Dashboard com cards de boletos/atalhos, Commerce/Curva ABC/Margens, Marketplaces/Webhooks, Operação/Estoque/Vendas/Compras, Financeiro/DRE/Fluxo de Caixa/OFX) + seed idempotente `seed-demo-v2.js` (1 empresa, 5 produtos, 3 clientes, 5 notas, 1 contador vinculado, 3 boletos: 1 enviado, 1 vencido, 1 liquidado)
+- [ ] **Ambiente Remoto / Credenciais do Dono (fora do escopo local):**
+  - [ ] Aplicar `prisma migrate deploy` no banco remoto de homologação/produção
+  - [ ] Configurar certificado A1 real + `SEFAZ_INTEGRATION_ENABLED=true` em homologação (`tpAmb=2`)
+  - [ ] Configurar credenciais reais de provedor bancário de boleto, SMTP/WhatsApp e OAuth de marketplaces
 
 ## O que foi testado / O que não foi testado
-- **Testado:** NF-e/NFC-e (11 unit), CT-e/MDF-e/SPED (38+ unit), Web Vitest (36/36), builds `api-js` e `web` na `master` (`063bffe`).
-- **Não testado ainda:** Inteligência & FiscalAI (em finalização), Boleto/Webhook, Portal do Contador completo, emissão real SEFAZ em homologação com certificado A1 real (`SEFAZ_INTEGRATION_ENABLED=false`).
+- **Testado (0 falhas):**
+  - `prisma validate`, `prisma generate`, `prisma migrate deploy` (37/37 migrations em `ns_fiscal_test`)
+  - `pnpm --filter @ns-fiscal/api-js build` e `pnpm --filter @ns-fiscal/web build` (lint + typecheck + Next.js)
+  - 7 suítes unitárias `api-js` (**58/58** passando: NF-e/NFC-e, CT-e/SPED, MDF-e validação/lifecycle, FiscalAI/Inteligência, Boleto/Webhook, Portal do Contador) + `test:unit` (**5/5**) + Vitest `web` (**36/36**)
+  - Seed idempotente `node apps/api-js/scripts/seed-demo-v2.js` (executado 2x com exit 0)
+- **Não testado ainda:** transmissão real para SEFAZ (`SEFAZ_INTEGRATION_ENABLED=false`), disparo real de e-mail/WhatsApp externo e OAuth real de marketplaces (dependem de credenciais do dono).
 
 ## Bloqueios
 - Nenhum bloqueio técnico no momento. (Emissão real SEFAZ e envio real de e-mail/WhatsApp dependem de credenciais/certificado A1 do dono em homologação/produção.)

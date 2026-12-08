@@ -4,16 +4,23 @@ import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowRight,
+  Barcode,
   Building2,
   Calculator,
   CheckCircle2,
   CircleDollarSign,
+  Clock3,
+  CreditCard,
   FileBarChart,
   FileCheck2,
+  FileOutput,
   FileText,
+  Handshake,
   KeyRound,
+  Package,
   ShieldAlert,
   Truck,
+  UserPlus,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -26,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getCompanyId } from "@/lib/api";
 import { getDashboard } from "@/lib/services/dashboard-service";
+import { listBoletos } from "@/lib/services/nfe-boleto-service";
 import { formatCurrency, formatDate, maskCnpj, normalizePtBrText } from "@/lib/utils";
 
 export const pendingLabels: Record<string, string> = {
@@ -51,6 +59,14 @@ export function DashboardView() {
     enabled: Boolean(companyId),
     refetchInterval: 60_000,
   });
+  const boletosQuery = useQuery({
+    queryKey: ["dashboard-boletos", companyId],
+    queryFn: () => listBoletos(),
+    enabled: Boolean(companyId),
+    refetchInterval: 60_000,
+    retry: false,
+  });
+
   if (query.isLoading) {
     return <div className="h-[760px] animate-pulse rounded-2xl bg-white/60" />;
   }
@@ -58,13 +74,37 @@ export function DashboardView() {
     return <Card className="grid min-h-96 place-items-center p-8 text-center"><div><AlertTriangle className="mx-auto h-8 w-8 text-amber-500" /><p className="mt-4 text-sm font-extrabold">Dashboard indisponível</p><Button className="mt-4" variant="lime" onClick={() => query.refetch()}>Tentar novamente</Button></div></Card>;
   }
   const { portfolio, fiscal, taxes, monthly, alerts } = query.data;
+  const boletoSummary = boletosQuery.data?.summary;
+  const boletoList = boletosQuery.data?.data ?? [];
+  const nowMs = Date.now();
+  const in7DaysMs = nowMs + 7 * 24 * 60 * 60 * 1000;
+  const dueSoonCount = boletoList.filter((item) => {
+    if (!["EMITIDO", "ENVIADO", "VISUALIZADO", "AGUARDANDO_EMISSAO"].includes(item.status)) return false;
+    const dueMs = new Date(item.dueDate).getTime();
+    return dueMs >= nowMs && dueMs <= in7DaysMs;
+  }).length;
+  const overdueCount = boletoSummary?.overdueCount ?? 0;
+  const overdueAmount = boletoSummary?.overdueAmount ?? 0;
+  const settledTodayCount = boletoSummary?.settledTodayCount ?? 0;
+  const settledTodayAmount = boletoSummary?.settledTodayAmount ?? 0;
+  const overdueAndSoonCount = overdueCount + dueSoonCount;
+
+  const quickShortcuts = [
+    { label: "Emitir NF-e", href: "/emitir-nota", icon: FileOutput, tone: "bg-lime/25 text-ink" },
+    { label: "Emitir NFC-e", href: "/emitir-nota", icon: CreditCard, tone: "bg-emerald-50 text-emerald-700" },
+    { label: "Emitir Boleto", href: "/boletos", icon: Barcode, tone: "bg-violet-50 text-violet-700" },
+    { label: "Portal do Contador", href: "/portal-contador", icon: Handshake, tone: "bg-blue-50 text-blue-700" },
+    { label: "Novo Produto", href: "/products", icon: Package, tone: "bg-amber-50 text-amber-700" },
+    { label: "Novo Cliente", href: "/clients", icon: UserPlus, tone: "bg-teal-50 text-teal-700" },
+  ] as const;
+
   const kpis = [
-    { label: "Empresas atendidas", value: portfolio.kpis.companies, detail: "CNPJs ativos", icon: Building2, tone: "bg-violet-50 text-violet-700" },
-    { label: "Prontas para fechamento", value: portfolio.kpis.ready, detail: "revisadas no mês", icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600" },
-    { label: "Com pendências", value: portfolio.kpis.pending, detail: "exigem conferência", icon: AlertTriangle, tone: "bg-amber-50 text-amber-600" },
-    { label: "Notas rejeitadas", value: portfolio.kpis.rejectedNotes, detail: "no período atual", icon: ShieldAlert, tone: "bg-red-50 text-red-600" },
-    { label: "Certificados vencendo", value: portfolio.kpis.expiringCertificates, detail: "próximos 30 dias", icon: KeyRound, tone: "bg-blue-50 text-blue-600" },
-    { label: "Imposto previsto (mês)", value: formatCurrency(portfolio.kpis.estimatedTax), detail: "estimativa das empresas", icon: CircleDollarSign, tone: "bg-teal-50 text-teal-600" },
+    { label: "Empresas atendidas", value: portfolio.kpis.companies, detail: "CNPJs ativos", icon: Building2, tone: "bg-violet-50 text-violet-700", href: "/companies" },
+    { label: "Prontas para fechamento", value: portfolio.kpis.ready, detail: "revisadas no mês", icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600", href: "/reports/monthly-closing" },
+    { label: "Com pendências", value: portfolio.kpis.pending, detail: "exigem conferência", icon: AlertTriangle, tone: "bg-amber-50 text-amber-600", href: "/alerts" },
+    { label: "Notas rejeitadas", value: portfolio.kpis.rejectedNotes, detail: "no período atual", icon: ShieldAlert, tone: "bg-red-50 text-red-600", href: "/rejections" },
+    { label: "Certificados vencendo", value: portfolio.kpis.expiringCertificates, detail: "próximos 30 dias", icon: KeyRound, tone: "bg-blue-50 text-blue-600", href: "/certificate" },
+    { label: "Imposto previsto (mês)", value: formatCurrency(portfolio.kpis.estimatedTax), detail: "estimativa das empresas", icon: CircleDollarSign, tone: "bg-teal-50 text-teal-600", href: "/reports/accounting" },
   ];
   const miniModules = [
     ["Empresas", "/companies", Building2, "Cadastros e configuração fiscal"],
@@ -76,15 +116,97 @@ export function DashboardView() {
   ] as const;
   return (
     <div className="space-y-3.5">
+      <Card className="p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-[10px] font-extrabold uppercase tracking-wide text-subtle">Atalhos rápidos</p>
+            <p className="text-xs font-extrabold text-ink">Ações operacionais do dia a dia</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {quickShortcuts.map((item) => (
+              <Link
+                key={item.label}
+                href={item.href}
+                className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-[11px] font-extrabold text-ink transition hover:-translate-y-0.5 hover:border-ink/30 hover:bg-muted/40"
+              >
+                <span className={`grid h-6 w-6 place-items-center rounded-lg ${item.tone}`}>
+                  <item.icon className="h-3.5 w-3.5" />
+                </span>
+                <span>{item.label}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </Card>
+
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         {kpis.map((item) => (
-          <Card key={item.label} className="min-h-[100px] p-4">
-            <div className="flex items-start gap-3">
-              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${item.tone}`}><item.icon className="h-5 w-5" /></span>
-              <div className="min-w-0"><p className="text-[10px] font-bold">{item.label}</p><p className="mt-1.5 truncate text-xl font-extrabold">{item.value}</p><p className="mt-2 text-[9px] font-semibold text-subtle">{item.detail}</p></div>
+          <Link key={item.label} href={item.href} className="block">
+            <Card className="min-h-[100px] p-4 transition hover:-translate-y-0.5 hover:border-ink/20">
+              <div className="flex items-start gap-3">
+                <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${item.tone}`}><item.icon className="h-5 w-5" /></span>
+                <div className="min-w-0"><p className="text-[10px] font-bold">{item.label}</p><p className="mt-1.5 truncate text-xl font-extrabold">{item.value}</p><p className="mt-2 text-[9px] font-semibold text-subtle">{item.detail}</p></div>
+              </div>
+            </Card>
+          </Link>
+        ))}
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        <Link href="/boletos" className="block">
+          <Card className="group p-4 transition hover:-translate-y-0.5 hover:border-amber-300">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600">
+                  <Clock3 className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-[10px] font-bold text-subtle">Boletos vencendo / vencidos</p>
+                  <p className="mt-1 text-xl font-extrabold text-ink">
+                    {boletosQuery.isLoading ? "..." : overdueAndSoonCount}
+                    <span className="ml-2 text-xs font-bold text-amber-700">
+                      ({overdueCount} vencidos · {dueSoonCount} nos próximos 7 dias)
+                    </span>
+                  </p>
+                  <p className="mt-1 text-[10px] font-semibold text-subtle">
+                    Em atraso: <strong className="text-red-600">{formatCurrency(overdueAmount)}</strong> · A receber total:{" "}
+                    <strong>{formatCurrency(boletoSummary?.toReceiveAmount ?? 0)}</strong>
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[10px] font-extrabold text-amber-700">
+                Gerenciar boletos <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+              </span>
             </div>
           </Card>
-        ))}
+        </Link>
+
+        <Link href="/boletos" className="block">
+          <Card className="group p-4 transition hover:-translate-y-0.5 hover:border-emerald-300">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                  <Barcode className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-[10px] font-bold text-subtle">Boletos liquidados hoje</p>
+                  <p className="mt-1 text-xl font-extrabold text-ink">
+                    {boletosQuery.isLoading ? "..." : formatCurrency(settledTodayAmount)}
+                    <span className="ml-2 text-xs font-bold text-emerald-700">
+                      ({settledTodayCount} {settledTodayCount === 1 ? "boleto" : "boletos"})
+                    </span>
+                  </p>
+                  <p className="mt-1 text-[10px] font-semibold text-subtle">
+                    Total emitidos na empresa: <strong>{boletoSummary?.total ?? 0}</strong> · Baixa automática via webhook
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-extrabold text-emerald-700">
+                Ver cobranças <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+              </span>
+            </div>
+          </Card>
+        </Link>
       </div>
 
       <div className="grid gap-3.5 2xl:grid-cols-12">
