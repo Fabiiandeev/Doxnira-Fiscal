@@ -3,6 +3,8 @@ import { generateNfeBoletoMock } from "@/lib/services/nfe-service";
 
 export type BoletoStatus =
   | "AGUARDANDO_EMISSAO"
+  | "AGUARDANDO_REGISTRO"
+  | "REGISTRADO"
   | "EMITIDO"
   | "ENVIADO"
   | "VISUALIZADO"
@@ -77,6 +79,14 @@ export type BoletoRecord = {
   instructions?: string | null;
   installmentNumber: number;
   totalInstallments: number;
+  nossoNumero?: string | null;
+  nossoNumeroDv?: string | null;
+  cnabLayout?: string | null;
+  remessaNumber?: number | null;
+  bankCode?: string | null;
+  bankProtocol?: string | null;
+  bankAuthorizedAt?: string | null;
+  bankRejectionReason?: string | null;
   createdAt: string;
   updatedAt: string;
   events?: BoletoEventRecord[];
@@ -278,6 +288,131 @@ export async function listReceivables(filters: {
   return apiFetch(`/companies/${companyId}/receivables${qs ? `?${qs}` : ""}`);
 }
 
+export type BankCnabCatalogItem = {
+  code: string;
+  name: string;
+  allowedLayouts: string[];
+  defaultLayout: string;
+  defaultWallet: string;
+};
+
+export type BoletoBankConfig = {
+  id: string | null;
+  companyId: string;
+  bankCode: string;
+  bankName: string;
+  cnabLayout: string;
+  agency: string;
+  account: string;
+  accountDv?: string | null;
+  wallet: string;
+  agreement?: string | null;
+  beneficiaryCode?: string | null;
+  nextNossoNumero: number;
+  nextRemessaNumber: number;
+  configured?: boolean;
+};
+
+export type CnabBatchRecord = {
+  id: string;
+  companyId: string;
+  direction: "REMESSA" | "RETORNO" | string;
+  layout: string;
+  bankCode: string;
+  sequenceNumber: number;
+  fileName: string;
+  boletosCount: number;
+  processedSummary?: Record<string, unknown> | null;
+  createdAt: string;
+};
+
+export async function getBoletoBankConfig(): Promise<{
+  data: BoletoBankConfig;
+  catalog: BankCnabCatalogItem[];
+}> {
+  const companyId = getActiveCompanyId();
+  return apiFetch(`/companies/${companyId}/boletos/bank-config`);
+}
+
+export async function saveBoletoBankConfig(payload: {
+  bankCode: string;
+  cnabLayout: string;
+  agency: string;
+  account: string;
+  accountDv?: string | null;
+  wallet: string;
+  agreement?: string | null;
+  beneficiaryCode?: string | null;
+  nextNossoNumero?: number;
+  nextRemessaNumber?: number;
+}): Promise<{
+  data: BoletoBankConfig;
+  catalog: BankCnabCatalogItem[];
+  message?: string;
+}> {
+  const companyId = getActiveCompanyId();
+  return apiFetch(`/companies/${companyId}/boletos/bank-config`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function generateCnabRemessa(payload: {
+  bankCode?: string;
+  layout?: string;
+  boletoIds?: string[];
+} = {}): Promise<{
+  batch: CnabBatchRecord;
+  fileName: string;
+  layout: string;
+  bankCode: string;
+  sequenceNumber: number;
+  boletosCount: number;
+  lineLength: number;
+  linesCount: number;
+  content: string;
+  message?: string;
+}> {
+  const companyId = getActiveCompanyId();
+  return apiFetch(`/companies/${companyId}/boletos/cnab/remessa`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function processCnabRetorno(payload: {
+  fileName?: string;
+  content?: string;
+  generateSample?: boolean;
+  occurrenceCode?: string;
+}): Promise<{
+  batch: CnabBatchRecord;
+  summary: {
+    layout: string;
+    bankCode: string;
+    sequenceNumber: number;
+    totalOccurrences: number;
+    authorizedCount: number;
+    rejectedCount: number;
+    settledCount: number;
+    canceledCount: number;
+    unmatchedCount: number;
+  };
+  message?: string;
+}> {
+  const companyId = getActiveCompanyId();
+  return apiFetch(`/companies/${companyId}/boletos/cnab/retorno`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listCnabBatches(direction?: string): Promise<{ data: CnabBatchRecord[] }> {
+  const companyId = getActiveCompanyId();
+  const qs = direction ? `?direction=${encodeURIComponent(direction)}` : "";
+  return apiFetch(`/companies/${companyId}/boletos/cnab/batches${qs}`);
+}
+
 export const nfeBoletoService = {
   generateMock: generateNfeBoletoMock,
   listBoletos,
@@ -291,4 +426,9 @@ export const nfeBoletoService = {
   simulateBoletoWebhook,
   listBoletoWebhookLogs,
   listReceivables,
+  getBoletoBankConfig,
+  saveBoletoBankConfig,
+  generateCnabRemessa,
+  processCnabRetorno,
+  listCnabBatches,
 };

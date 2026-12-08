@@ -1140,3 +1140,91 @@ accountantCompanyPortalRouter.get(
     sendSuccess(response, { data: logs });
   }),
 );
+
+// 3.8 SPED Imports & Corrected Files (Aba 3 - SPED e Obrigações)
+accountantCompanyPortalRouter.get(
+  "/sped-imports",
+  asyncHandler(async (request, response) => {
+    const sessions = await prisma.spedImportSession.findMany({
+      where: { companyId: request.company.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: {
+        id: true,
+        companyId: true,
+        fileName: true,
+        spedType: true,
+        periodLabel: true,
+        cnpj: true,
+        totalLines: true,
+        cteCount: true,
+        divergencesJson: true,
+        correctionLogsJson: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        correctedContent: true,
+      },
+    });
+
+    sendSuccess(response, {
+      data: sessions.map((s) => {
+        const divs = Array.isArray(s.divergencesJson) ? s.divergencesJson : [];
+        const logs = Array.isArray(s.correctionLogsJson) ? s.correctionLogsJson : [];
+        return {
+          id: s.id,
+          companyId: s.companyId,
+          fileName: s.fileName,
+          spedType: s.spedType,
+          periodLabel: s.periodLabel,
+          cnpj: s.cnpj,
+          totalLines: s.totalLines,
+          cteCount: s.cteCount,
+          status: s.status,
+          hasCorrectedContent: Boolean(s.correctedContent),
+          openDivergencesCount: divs.filter((d) => !d.resolved && d.type !== "MATCH").length,
+          correctionsCount: logs.length,
+          createdAt: s.createdAt,
+          updatedAt: s.updatedAt,
+        };
+      }),
+    });
+  }),
+);
+
+accountantCompanyPortalRouter.get(
+  "/sped-imports/:importId/download",
+  asyncHandler(async (request, response) => {
+    const session = await prisma.spedImportSession.findFirst({
+      where: { id: request.params.importId, companyId: request.company.id },
+    });
+    if (!session) {
+      throw new AppError("Arquivo SPED importado não encontrado.", "SPED_IMPORT_NOT_FOUND", 404);
+    }
+
+    const content = session.correctedContent || session.originalContent;
+    const baseName = session.fileName.replace(/\.txt$/i, "");
+    const fileName = session.correctedContent ? `${baseName}-corrigido.txt` : session.fileName;
+
+    await prisma.accountantDownloadLog.create({
+      data: {
+        companyId: request.company.id,
+        officeId: request.accountantContext.office.id,
+        userId: request.user.id,
+        userName: request.user.name || request.user.email || "Contador",
+        resourceType: "SPED_CORRECTED_TXT",
+        fileName,
+        ipAddress: extractClientIp(request),
+      },
+    });
+
+    if (String(request.query.format || "").toLowerCase() === "json") {
+      sendSuccess(response, { id: session.id, fileName, content });
+      return;
+    }
+
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
+    response.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    response.status(200).send(content);
+  }),
+);

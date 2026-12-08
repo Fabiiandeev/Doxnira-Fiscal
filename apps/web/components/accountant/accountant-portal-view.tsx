@@ -32,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import { getAccountantDocuments } from "@/lib/services/accountant-documents-service";
 import {
   downloadAccountantFiscalZip,
+  downloadAccountantSpedImport,
   getAccountantChecklist,
   getAccountantDocumentsOverview,
   getAccountantFinanceReadonly,
@@ -39,6 +40,7 @@ import {
   getAccountantTaxSummary,
   listAccountantDownloadLogs,
   listAccountantPortalMessages,
+  listAccountantSpedImports,
   sendAccountantPortalMessage,
   updateAccountantChecklist,
   type AccountantDashboardCompany,
@@ -148,6 +150,12 @@ export function AccountantPortalView() {
     queryKey: ["portal-checklist", ctx?.companyId, ctx?.officeId, periodYear, periodMonth],
     queryFn: () => getAccountantChecklist({ ...ctx!, periodYear, periodMonth }),
     enabled: Boolean(ctx && activeTab === "sped"),
+  });
+
+  const spedImportsQuery = useQuery({
+    queryKey: ["portal-sped-imports", ctx?.companyId, ctx?.officeId],
+    queryFn: () => listAccountantSpedImports(ctx!),
+    enabled: Boolean(ctx && activeTab === "sped" && selectedCompany?.permissions.viewSped),
   });
 
   const financeQuery = useQuery({
@@ -521,6 +529,102 @@ export function AccountantPortalView() {
                 </div>
               )}
             </Card>
+
+            {/* SPEDs Importados & Corrigidos da Empresa */}
+            {perms.viewSped && (
+              <Card className="p-6 space-y-4 lg:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-semibold">SPEDs Importados e Corrigidos</h2>
+                    <p className="text-xs text-muted-foreground">
+                      Arquivos SPED importados e corrigidos pela empresa no módulo CT-e, prontos para download pelo contador.
+                    </p>
+                  </div>
+                  <Badge variant="outline">
+                    {(spedImportsQuery.data?.data ?? []).length} arquivo(s)
+                  </Badge>
+                </div>
+
+                {spedImportsQuery.isLoading ? (
+                  <p className="text-xs text-muted-foreground">Carregando SPEDs importados...</p>
+                ) : (spedImportsQuery.data?.data ?? []).length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Nenhum SPED importado ou corrigido registrado para esta empresa ainda.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b text-left text-xs text-muted-foreground">
+                          <th className="py-2 pr-3">Arquivo</th>
+                          <th className="py-2 pr-3">Período / Tipo</th>
+                          <th className="py-2 pr-3">CT-es / Linhas</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2 text-right">Ação</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(spedImportsQuery.data?.data ?? []).map((item) => (
+                          <tr key={item.id} className="border-b last:border-0">
+                            <td className="py-2.5 pr-3 font-medium">
+                              <div>{item.fileName}</div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {formatDateTime(item.updatedAt)} · {item.correctionsCount} correção(ões)
+                              </div>
+                            </td>
+                            <td className="py-2.5 pr-3 text-xs">
+                              {item.periodLabel || "—"} · {item.spedType}
+                            </td>
+                            <td className="py-2.5 pr-3 text-xs">
+                              {item.cteCount} CT-e(s) · {item.totalLines} linhas
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <Badge variant={item.hasCorrectedContent || item.status === "CORRECTED" ? "default" : "secondary"}>
+                                {item.hasCorrectedContent ? "CORRIGIDO" : item.status}
+                              </Badge>
+                            </td>
+                            <td className="py-2.5 text-right">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  if (!ctx) return;
+                                  try {
+                                    const res = await downloadAccountantSpedImport({ ...ctx, importId: item.id });
+                                    const blob = new Blob([res.content], { type: "text/plain;charset=utf-8" });
+                                    const url = URL.createObjectURL(blob);
+                                    const link = document.createElement("a");
+                                    link.href = url;
+                                    link.download = res.fileName;
+                                    link.click();
+                                    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+                                    notify({
+                                      title: "Download do SPED concluído",
+                                      description: res.fileName,
+                                      tone: "success",
+                                    });
+                                    queryClient.invalidateQueries({ queryKey: ["portal-download-logs", ctx.companyId, ctx.officeId] });
+                                  } catch (err) {
+                                    notify({
+                                      title: "Erro ao baixar SPED",
+                                      description: (err as Error).message,
+                                      tone: "error",
+                                    });
+                                  }
+                                }}
+                              >
+                                <Download className="mr-1.5 h-3.5 w-3.5" />
+                                {item.hasCorrectedContent ? "Baixar SPED Corrigido" : "Baixar SPED"}
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            )}
           </div>
         )}
 

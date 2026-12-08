@@ -2,6 +2,16 @@ import crypto from "node:crypto";
 
 import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../utils/app-error.js";
+import {
+  assertBankCnabLayout,
+  BANK_CNAB_CATALOG,
+  BANK_CNAB_MAP,
+  generateCnab240Remessa,
+  generateCnab400Remessa,
+  generateNossoNumero,
+  generateSampleCnabRetorno,
+  parseCnabRetorno,
+} from "./cnab.service.js";
 
 export const BOLETO_STATUSES = Object.freeze([
   "AGUARDANDO_EMISSAO",
@@ -15,10 +25,18 @@ export const BOLETO_STATUSES = Object.freeze([
   "FALHA_NA_EMISSAO",
 ]);
 
-export const BOLETO_STATUS_SET = new Set(BOLETO_STATUSES);
+export const BOLETO_ALL_STATUSES = Object.freeze([
+  ...BOLETO_STATUSES,
+  "AGUARDANDO_REGISTRO",
+  "REGISTRADO",
+]);
+
+export const BOLETO_STATUS_SET = new Set(BOLETO_ALL_STATUSES);
 
 const OPEN_RECEIVABLE_BOLETO_STATUSES = new Set([
   "AGUARDANDO_EMISSAO",
+  "AGUARDANDO_REGISTRO",
+  "REGISTRADO",
   "EMITIDO",
   "ENVIADO",
   "VISUALIZADO",
@@ -440,6 +458,18 @@ export async function issueBoletos(companyId, payload = {}, user = null, db = pr
   const baseInstallmentAmount = Math.floor((totalAmount / installmentsCount) * 100) / 100;
   const created = [];
 
+  const bankConfig =
+    db.boletoBankConfig?.findUnique
+      ? await db.boletoBankConfig.findUnique({ where: { companyId } })
+      : null;
+
+  const bankCode = String(payload.bankCode || bankConfig?.bankCode || "001").replace(/\D/g, "").padStart(3, "0").slice(-3);
+  const cnabLayout = String(payload.cnabLayout || bankConfig?.cnabLayout || "240");
+  const useBankRegistrationFlow =
+    payload.requireBankRegistration === true ||
+    (Boolean(bankConfig) && payload.requireBankRegistration !== false);
+  let nextNossoSeq = Number(bankConfig?.nextNossoNumero || 1);
+
   for (let i = 0; i < installmentsCount; i += 1) {
     const installmentNumber = i + 1;
     const installmentAmount =
@@ -451,11 +481,14 @@ export async function issueBoletos(companyId, payload = {}, user = null, db = pr
     const issuedAt = new Date();
     const boletoId = crypto.randomUUID();
     const providerId = `BOL-${Date.now()}-${installmentNumber}${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
+    const nnObj = generateNossoNumero(bankCode, nextNossoSeq);
+    nextNossoSeq += 1;
+
     const barcode = generateFebrabanBarcode({
-      bankCode: payload.bankCode || "001",
+      bankCode,
       dueDate,
       amount: installmentAmount,
-      freeField: `${Date.now()}${installmentNumber}${Math.floor(Math.random() * 100000)}`,
+      freeField: `${nnObj.nossoNumero}${Date.now()}${installmentNumber}`,
     });
     const digitableLine = barcodeToDigitableLine(barcode);
     const pixCopyPaste = generatePixCopyPaste({
@@ -465,26 +498,41 @@ export async function issueBoletos(companyId, payload = {}, user = null, db = pr
       txid: `BOL${nfeNumber || boletoId.slice(0, 8)}P${installmentNumber}`,
     });
     const pdfUrl = `/api/companies/${companyId}/boletos/${boletoId}/pdf`;
-    const initialStatus = clientEmail ? "ENVIADO" : "EMITIDO";
+    const initialStatus = useBankRegistrationFlow
+      ? "AGUARDANDO_REGISTRO"
+      : clientEmail
+        ? "ENVIADO"
+        : "EMITIDO";
 
     const eventsToCreate = [
       {
         companyId,
         eventType: "CREATED",
-        description: `Boleto criado (${installmentNumber}/${installmentsCount}) no valor de ${formatCurrencyBrl(installmentAmount)}.`,
+        description: `Boleto criado (${installmentNumber}/${installmentsCount}) no valor de ${formatCurrencyBrl(installmentAmount)}. Nosso Número: ${nnObj.formatted}.`,
         actor,
-        metadata: { nfeDocumentId: nfeDoc?.id || null, nfeNumber, installmentNumber, totalInstallments: installmentsCount },
+        metadata: {
+          nfeDocumentId: nfeDoc?.id || null,
+          nfeNumber,
+          installmentNumber,
+          totalInstallments: installmentsCount,
+          nossoNumero: nnObj.nossoNumero,
+          nossoNumeroDv: nnObj.dv,
+          bankCode,
+          cnabLayout,
+        },
       },
       {
         companyId,
-        eventType: "ISSUED",
-        description: `Boleto emitido com linha digitável e PIX copia e cola (ID provedor: ${providerId}).`,
+        eventType: useBankRegistrationFlow ? "AWAITING_BANK_REGISTRATION" : "ISSUED",
+        description: useBankRegistrationFlow
+          ? `Boleto gerado (CNAB ${cnabLayout} · Banco ${bankCode}) e aguardando registro/autorização bancária antes do envio ao cliente.`
+          : `Boleto emitido com linha digitável e PIX copia e cola (ID provedor: ${providerId}).`,
         actor,
-        metadata: { providerId, barcode, digitableLine },
+        metadata: { providerId, barcode, digitableLine, bankCode, cnabLayout },
       },
     ];
 
-    if (clientEmail) {
+    if (!useBankRegistrationFlow && clientEmail) {
       eventsToCreate.push({
         companyId,
         eventType: "SENT",
@@ -515,13 +563,17 @@ export async function issueBoletos(companyId, payload = {}, user = null, db = pr
         pixCopyPaste,
         pdfUrl,
         status: initialStatus,
-        sentAt: clientEmail ? issuedAt : null,
-        sentChannel: clientEmail ? "email" : null,
+        sentAt: !useBankRegistrationFlow && clientEmail ? issuedAt : null,
+        sentChannel: !useBankRegistrationFlow && clientEmail ? "email" : null,
         interestRate,
         fineRate,
         instructions,
         installmentNumber,
         totalInstallments: installmentsCount,
+        nossoNumero: nnObj.nossoNumero,
+        nossoNumeroDv: nnObj.dv,
+        cnabLayout,
+        bankCode,
         events: {
           create: eventsToCreate,
         },
@@ -551,6 +603,13 @@ export async function issueBoletos(companyId, payload = {}, user = null, db = pr
     created.push({
       ...serializeBoleto(boleto),
       receivable: serializeReceivable(receivable),
+    });
+  }
+
+  if (bankConfig && db.boletoBankConfig?.update) {
+    await db.boletoBankConfig.update({
+      where: { companyId },
+      data: { nextNossoNumero: nextNossoSeq },
     });
   }
 
@@ -676,6 +735,13 @@ export async function resendBoleto(companyId, boletoId, payload = {}, user = nul
   if (!existing) {
     throw new AppError("Boleto não encontrado.", "BOLETO_NOT_FOUND", 404);
   }
+  if (existing.status === "AGUARDANDO_REGISTRO" || existing.status === "FALHA_NA_EMISSAO") {
+    throw new AppError(
+      "Boleto ainda não autorizado pelo banco. Aguarde a confirmação (retorno CNAB ou evento boleto_registrado) antes de enviar ao cliente.",
+      "BOLETO_NOT_AUTHORIZED_BY_BANK",
+      422,
+    );
+  }
   if (existing.status === "CANCELADO" || existing.status === "LIQUIDADO") {
     throw new AppError("Não é possível reenviar um boleto cancelado ou já liquidado.", "BOLETO_STATUS_INVALID", 409);
   }
@@ -683,7 +749,7 @@ export async function resendBoleto(companyId, boletoId, payload = {}, user = nul
   const channel = String(payload.channel || existing.sentChannel || "email").trim();
   const targetEmail = String(payload.email || existing.clientEmail || "").trim() || null;
   const now = new Date();
-  const nextStatus = ["AGUARDANDO_EMISSAO", "EMITIDO"].includes(existing.status) ? "ENVIADO" : existing.status;
+  const nextStatus = ["AGUARDANDO_EMISSAO", "EMITIDO", "REGISTRADO"].includes(existing.status) ? "ENVIADO" : existing.status;
   const actor = user?.name || user?.email || "Operador";
 
   const updated = await db.boleto.update({
@@ -852,6 +918,11 @@ export async function manualSettleBoleto(companyId, boletoId, payload = {}, user
 const WEBHOOK_EVENT_ALIASES = {
   boleto_emitido: "boleto_emitido",
   issued: "boleto_emitido",
+  boleto_registrado: "boleto_registrado",
+  registered: "boleto_registrado",
+  authorized: "boleto_registrado",
+  boleto_rejeitado: "boleto_rejeitado",
+  rejected: "boleto_rejeitado",
   boleto_enviado: "boleto_enviado",
   sent: "boleto_enviado",
   boleto_visualizado: "boleto_visualizado",
@@ -967,9 +1038,41 @@ export async function processBoletoWebhook({
         description: "Confirmação de registro/emissão recebida via webhook.",
       };
       break;
+    case "boleto_registrado": {
+      const protocol = String(
+        payload.protocol || payload.bank_protocol || payload.bankProtocol || `AUT-${Date.now().toString().slice(-8)}`,
+      ).trim();
+      const authorizedAt =
+        payload.authorized_at || payload.authorizedAt ? new Date(payload.authorized_at || payload.authorizedAt) : now;
+      updateData = {
+        status: ["ENVIADO", "VISUALIZADO", "PAGO", "LIQUIDADO"].includes(boleto.status) ? boleto.status : "REGISTRADO",
+        bankProtocol: protocol,
+        bankAuthorizedAt: Number.isNaN(authorizedAt.getTime()) ? now : authorizedAt,
+        bankRejectionReason: null,
+      };
+      timelineEvent = {
+        eventType: "REGISTERED",
+        description: `Autorizado pelo banco · Protocolo ${protocol} · Layout CNAB ${boleto.cnabLayout || "240"}.`,
+      };
+      break;
+    }
+    case "boleto_rejeitado": {
+      const rejReason = String(payload.reason || payload.error || "Entrada rejeitada pelo banco").trim();
+      updateData = {
+        status: "FALHA_NA_EMISSAO",
+        bankRejectionReason: rejReason,
+        failureReason: rejReason,
+      };
+      timelineEvent = {
+        eventType: "REJECTED",
+        description: `Boleto rejeitado pelo banco: ${rejReason}`,
+        reason: rejReason,
+      };
+      break;
+    }
     case "boleto_enviado":
       updateData = {
-        status: ["AGUARDANDO_EMISSAO", "EMITIDO"].includes(boleto.status) ? "ENVIADO" : boleto.status,
+        status: ["AGUARDANDO_EMISSAO", "EMITIDO", "REGISTRADO"].includes(boleto.status) ? "ENVIADO" : boleto.status,
         sentAt: now,
         sentChannel: String(payload.channel || "email"),
       };
@@ -981,7 +1084,7 @@ export async function processBoletoWebhook({
       break;
     case "boleto_visualizado":
       updateData = {
-        status: ["AGUARDANDO_EMISSAO", "EMITIDO", "ENVIADO"].includes(boleto.status)
+        status: ["AGUARDANDO_EMISSAO", "EMITIDO", "REGISTRADO", "ENVIADO"].includes(boleto.status)
           ? "VISUALIZADO"
           : boleto.status,
       };
@@ -1161,6 +1264,8 @@ export async function simulateBoletoWebhook(companyId, boletoId, payload = {}, u
     paid_at: payload.paidAt || new Date().toISOString(),
     settled_at: payload.settledAt || new Date().toISOString(),
     settlement_method: payload.settlementMethod || "WEBHOOK_SIMULADO",
+    protocol: payload.protocol || `AUT-${Date.now().toString().slice(-8)}`,
+    reason: payload.reason || undefined,
     actor: user?.name || user?.email || "Simulador Webhook",
   };
 
@@ -1268,4 +1373,503 @@ export async function getBoletoSummariesByNfeIds(companyId, nfeIds = [], db = pr
   }
 
   return summaries;
+}
+
+export async function getBankConfig(companyId, db = prisma) {
+  const existing = await db.boletoBankConfig.findUnique({ where: { companyId } });
+  const data = existing
+    ? { ...existing, configured: true }
+    : {
+        id: null,
+        companyId,
+        bankCode: "001",
+        bankName: "Banco do Brasil",
+        cnabLayout: "240",
+        agency: "0001",
+        account: "000001",
+        accountDv: "0",
+        wallet: "17",
+        agreement: "",
+        beneficiaryCode: "",
+        nextNossoNumero: 1,
+        nextRemessaNumber: 1,
+        configured: false,
+      };
+  return {
+    data,
+    catalog: BANK_CNAB_CATALOG,
+  };
+}
+
+export async function saveBankConfig(companyId, payload = {}, db = prisma) {
+  const bankCode = String(payload.bankCode || "001").replace(/\D/g, "").padStart(3, "0").slice(-3);
+  const cnabLayout = String(payload.cnabLayout || BANK_CNAB_MAP.get(bankCode)?.defaultLayout || "240").trim();
+  const check = assertBankCnabLayout(bankCode, cnabLayout);
+
+  const agency = String(payload.agency || "0001").trim().slice(0, 20);
+  const account = String(payload.account || "000001").trim().slice(0, 30);
+  const accountDv = payload.accountDv != null ? String(payload.accountDv).trim().slice(0, 4) : null;
+  const wallet = String(payload.wallet || check.bank.defaultWallet || "17").trim().slice(0, 10);
+  const agreement = payload.agreement != null ? String(payload.agreement).trim().slice(0, 30) : null;
+  const beneficiaryCode = payload.beneficiaryCode != null ? String(payload.beneficiaryCode).trim().slice(0, 30) : null;
+  const nextNossoNumero = Math.max(1, Number.parseInt(String(payload.nextNossoNumero ?? 1), 10) || 1);
+  const nextRemessaNumber = Math.max(1, Number.parseInt(String(payload.nextRemessaNumber ?? 1), 10) || 1);
+
+  const saved = await db.boletoBankConfig.upsert({
+    where: { companyId },
+    create: {
+      companyId,
+      bankCode: check.bank.code,
+      bankName: check.bank.name,
+      cnabLayout: check.layout,
+      agency,
+      account,
+      accountDv,
+      wallet,
+      agreement,
+      beneficiaryCode,
+      nextNossoNumero,
+      nextRemessaNumber,
+    },
+    update: {
+      bankCode: check.bank.code,
+      bankName: check.bank.name,
+      cnabLayout: check.layout,
+      agency,
+      account,
+      accountDv,
+      wallet,
+      agreement,
+      beneficiaryCode,
+      nextNossoNumero,
+      nextRemessaNumber,
+    },
+  });
+
+  return {
+    data: { ...saved, configured: true },
+    catalog: BANK_CNAB_CATALOG,
+  };
+}
+
+export async function generateCnabRemessaBatch(companyId, payload = {}, user = null, db = prisma) {
+  const [company, bankConfig] = await Promise.all([
+    db.company.findUnique({ where: { id: companyId } }),
+    db.boletoBankConfig.findUnique({ where: { companyId } }),
+  ]);
+
+  const bankCode = String(payload.bankCode || bankConfig?.bankCode || "001").replace(/\D/g, "").padStart(3, "0").slice(-3);
+  const layout = String(payload.layout || payload.cnabLayout || bankConfig?.cnabLayout || "240").trim();
+  const check = assertBankCnabLayout(bankCode, layout);
+
+  const boletoIds = Array.isArray(payload.boletoIds) ? payload.boletoIds.filter(Boolean) : [];
+  const where = boletoIds.length
+    ? { companyId, id: { in: boletoIds } }
+    : {
+        companyId,
+        status: { in: ["AGUARDANDO_REGISTRO", "AGUARDANDO_EMISSAO", "EMITIDO"] },
+      };
+
+  const boletos = await db.boleto.findMany({
+    where,
+    orderBy: { createdAt: "asc" },
+    take: 500,
+  });
+
+  if (!boletos.length) {
+    throw new AppError(
+      "Nenhum boleto elegível encontrado para gerar remessa CNAB.",
+      "CNAB_NO_ELIGIBLE_BOLETOS",
+      422,
+    );
+  }
+
+  const sequenceNumber = Number(payload.sequenceNumber || bankConfig?.nextRemessaNumber || 1);
+  let nextNossoSeq = Number(bankConfig?.nextNossoNumero || 1);
+  const preparedBoletos = [];
+
+  for (const b of boletos) {
+    let nossoNumero = b.nossoNumero;
+    let nossoNumeroDv = b.nossoNumeroDv;
+    if (!nossoNumero) {
+      const generated = generateNossoNumero(check.bank.code, nextNossoSeq);
+      nextNossoSeq += 1;
+      nossoNumero = generated.nossoNumero;
+      nossoNumeroDv = generated.dv;
+    }
+    preparedBoletos.push({
+      ...b,
+      amount: Number(b.amount),
+      nossoNumero,
+      nossoNumeroDv,
+    });
+  }
+
+  const configForGen = {
+    bankCode: check.bank.code,
+    bankName: check.bank.name,
+    cnabLayout: check.layout,
+    agency: bankConfig?.agency || "0001",
+    account: bankConfig?.account || "000001",
+    accountDv: bankConfig?.accountDv || "0",
+    wallet: bankConfig?.wallet || check.bank.defaultWallet,
+    agreement: bankConfig?.agreement || "",
+    beneficiaryCode: bankConfig?.beneficiaryCode || "",
+  };
+
+  const remessa =
+    check.layout === "400"
+      ? generateCnab400Remessa({
+          config: configForGen,
+          company: company || {},
+          boletos: preparedBoletos,
+          sequenceNumber,
+        })
+      : generateCnab240Remessa({
+          config: configForGen,
+          company: company || {},
+          boletos: preparedBoletos,
+          sequenceNumber,
+        });
+
+  const batch = await db.cnabBatch.create({
+    data: {
+      companyId,
+      direction: "REMESSA",
+      layout: check.layout,
+      bankCode: check.bank.code,
+      sequenceNumber,
+      fileName: remessa.fileName,
+      content: remessa.content,
+      boletosCount: preparedBoletos.length,
+      processedSummary: {
+        lineLength: remessa.lineLength,
+        linesCount: remessa.linesCount,
+        boletoIds: preparedBoletos.map((b) => b.id),
+      },
+    },
+  });
+
+  const actor = user?.name || user?.email || "Sistema";
+  for (const b of preparedBoletos) {
+    await db.boleto.update({
+      where: { id: b.id },
+      data: {
+        nossoNumero: b.nossoNumero,
+        nossoNumeroDv: b.nossoNumeroDv,
+        cnabLayout: check.layout,
+        remessaNumber: sequenceNumber,
+        bankCode: check.bank.code,
+        events: {
+          create: {
+            companyId,
+            eventType: "CNAB_REMESSA",
+            description: `Incluído na Remessa CNAB ${check.layout} nº ${sequenceNumber} (${remessa.fileName}).`,
+            actor,
+            metadata: { batchId: batch.id, layout: check.layout, sequenceNumber, fileName: remessa.fileName },
+          },
+        },
+      },
+    });
+  }
+
+  if (bankConfig) {
+    await db.boletoBankConfig.update({
+      where: { companyId },
+      data: {
+        nextRemessaNumber: sequenceNumber + 1,
+        nextNossoNumero: nextNossoSeq,
+      },
+    });
+  }
+
+  return {
+    batch,
+    fileName: remessa.fileName,
+    layout: check.layout,
+    bankCode: check.bank.code,
+    sequenceNumber,
+    boletosCount: preparedBoletos.length,
+    lineLength: remessa.lineLength,
+    linesCount: remessa.linesCount,
+    content: remessa.content,
+  };
+}
+
+function normalizeNossoNumeroKey(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  return digits.replace(/^0+/, "") || "0";
+}
+
+export async function processCnabRetornoBatch(companyId, payload = {}, user = null, db = prisma) {
+  let content = String(payload.content || "");
+  let fileName = String(payload.fileName || "").trim();
+
+  if (payload.generateSample) {
+    const [company, bankConfig, candidateBoletos] = await Promise.all([
+      db.company.findUnique({ where: { id: companyId } }),
+      db.boletoBankConfig.findUnique({ where: { companyId } }),
+      db.boleto.findMany({
+        where: {
+          companyId,
+          status: { in: ["AGUARDANDO_REGISTRO", "REGISTRADO", "EMITIDO", "ENVIADO", "VISUALIZADO", "VENCIDO"] },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      }),
+    ]);
+
+    if (!candidateBoletos.length) {
+      throw new AppError(
+        "Não há boletos em aberto para gerar arquivo de retorno de teste.",
+        "CNAB_NO_BOLETOS_FOR_SAMPLE_RETURN",
+        422,
+      );
+    }
+
+    const occCode = String(payload.occurrenceCode || "02").padStart(2, "0").slice(-2);
+    const sample = generateSampleCnabRetorno({
+      config: bankConfig || { bankCode: "001", cnabLayout: "240" },
+      company: company || {},
+      boletos: candidateBoletos.map((b) => ({ ...b, amount: Number(b.amount) })),
+      occurrenceCode: occCode,
+      sequenceNumber: Number(bankConfig?.nextRemessaNumber || 1),
+    });
+    content = sample.content;
+    fileName = fileName || sample.fileName;
+  }
+
+  if (!content.trim()) {
+    throw new AppError("Conteúdo do arquivo de retorno (.RET) é obrigatório.", "CNAB_RET_CONTENT_REQUIRED", 400);
+  }
+
+  const parsed = parseCnabRetorno(content);
+  const allCompanyBoletos = await db.boleto.findMany({
+    where: { companyId },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+
+  const boletoByNosso = new Map();
+  for (const b of allCompanyBoletos) {
+    if (b.nossoNumero) {
+      boletoByNosso.set(normalizeNossoNumeroKey(b.nossoNumero), b);
+    }
+  }
+
+  const actor = user?.name || user?.email || "CNAB Retorno";
+  const summary = {
+    layout: parsed.layout,
+    bankCode: parsed.bankCode,
+    sequenceNumber: parsed.sequenceNumber,
+    totalOccurrences: parsed.occurrences.length,
+    authorizedCount: 0,
+    rejectedCount: 0,
+    settledCount: 0,
+    canceledCount: 0,
+    unmatchedCount: 0,
+    details: [],
+  };
+
+  for (const occ of parsed.occurrences) {
+    const boleto = boletoByNosso.get(normalizeNossoNumeroKey(occ.nossoNumero));
+    if (!boleto) {
+      summary.unmatchedCount += 1;
+      summary.details.push({
+        nossoNumero: occ.nossoNumero,
+        occurrenceCode: occ.occurrenceCode,
+        status: "UNMATCHED",
+        message: "Nosso Número não encontrado nos boletos da empresa.",
+      });
+      continue;
+    }
+
+    const occurredAt = occ.occurredAt instanceof Date && !Number.isNaN(occ.occurredAt.getTime())
+      ? occ.occurredAt
+      : new Date();
+
+    if (occ.occurrenceCode === "02") {
+      await db.boleto.update({
+        where: { id: boleto.id },
+        data: {
+          status: ["ENVIADO", "VISUALIZADO", "PAGO", "LIQUIDADO"].includes(boleto.status) ? boleto.status : "REGISTRADO",
+          bankProtocol: occ.protocol,
+          bankAuthorizedAt: occurredAt,
+          bankRejectionReason: null,
+          cnabLayout: parsed.layout,
+          events: {
+            create: {
+              companyId,
+              eventType: "REGISTERED",
+              description: `Autorizado pelo banco via Retorno CNAB ${parsed.layout} · Protocolo ${occ.protocol}.`,
+              actor,
+              metadata: { occurrenceCode: "02", protocol: occ.protocol, layout: parsed.layout },
+            },
+          },
+        },
+      });
+      summary.authorizedCount += 1;
+      summary.details.push({
+        boletoId: boleto.id,
+        nossoNumero: occ.nossoNumero,
+        occurrenceCode: "02",
+        status: "REGISTRADO",
+        protocol: occ.protocol,
+      });
+    } else if (occ.occurrenceCode === "03") {
+      const reason = occ.rejectionReason || "Entrada rejeitada pelo banco (ocorrência 03)";
+      await db.boleto.update({
+        where: { id: boleto.id },
+        data: {
+          status: "FALHA_NA_EMISSAO",
+          bankRejectionReason: reason,
+          failureReason: reason,
+          events: {
+            create: {
+              companyId,
+              eventType: "REJECTED",
+              description: `Entrada rejeitada via Retorno CNAB ${parsed.layout}: ${reason}`,
+              actor,
+              reason,
+              metadata: { occurrenceCode: "03", layout: parsed.layout },
+            },
+          },
+        },
+      });
+      summary.rejectedCount += 1;
+      summary.details.push({
+        boletoId: boleto.id,
+        nossoNumero: occ.nossoNumero,
+        occurrenceCode: "03",
+        status: "FALHA_NA_EMISSAO",
+        reason,
+      });
+    } else if (occ.occurrenceCode === "06") {
+      const paidAmount = occ.paidAmount > 0 ? occ.paidAmount : Number(boleto.amount);
+      await db.boleto.update({
+        where: { id: boleto.id },
+        data: {
+          status: "LIQUIDADO",
+          paidAt: boleto.paidAt || occurredAt,
+          paidAmount,
+          settledAt: occurredAt,
+          settlementMethod: `CNAB_${parsed.layout}_RETORNO`,
+          events: {
+            create: {
+              companyId,
+              eventType: "SETTLED",
+              description: `Boleto liquidado via Retorno CNAB ${parsed.layout} (${formatCurrencyBrl(paidAmount)}). Conta a receber baixada automaticamente.`,
+              actor,
+              metadata: { occurrenceCode: "06", paidAmount, layout: parsed.layout },
+            },
+          },
+        },
+      });
+
+      await db.receivable.updateMany({
+        where: { boletoId: boleto.id, companyId },
+        data: {
+          status: "SETTLED",
+          settledAt: occurredAt,
+          settlementMethod: `CNAB_${parsed.layout}_RETORNO`,
+        },
+      });
+
+      const nfeRef = boleto.nfeNumber ? ` (NF-e ${boleto.nfeNumber})` : "";
+      await db.alert.create({
+        data: {
+          companyId,
+          type: "boleto_liquidado",
+          severity: "info",
+          title: "Boleto liquidado!",
+          message: `Boleto liquidado! O boleto de ${formatCurrencyBrl(paidAmount)} do cliente ${boleto.clientName}${nfeRef} foi liquidado via Retorno CNAB ${parsed.layout}.`,
+          status: "open",
+        },
+      });
+
+      summary.settledCount += 1;
+      summary.details.push({
+        boletoId: boleto.id,
+        nossoNumero: occ.nossoNumero,
+        occurrenceCode: "06",
+        status: "LIQUIDADO",
+        paidAmount,
+      });
+    } else if (occ.occurrenceCode === "09" || occ.occurrenceCode === "10") {
+      const reason = `Baixa bancária via Retorno CNAB ${parsed.layout} (ocorrência ${occ.occurrenceCode})`;
+      await db.boleto.update({
+        where: { id: boleto.id },
+        data: {
+          status: "CANCELADO",
+          cancelReason: reason,
+          canceledBy: "CNAB Retorno",
+          events: {
+            create: {
+              companyId,
+              eventType: "CANCELED",
+              description: reason,
+              actor,
+              reason,
+              metadata: { occurrenceCode: occ.occurrenceCode, layout: parsed.layout },
+            },
+          },
+        },
+      });
+      await db.receivable.updateMany({
+        where: { boletoId: boleto.id, companyId },
+        data: { status: "CANCELED" },
+      });
+      summary.canceledCount += 1;
+      summary.details.push({
+        boletoId: boleto.id,
+        nossoNumero: occ.nossoNumero,
+        occurrenceCode: occ.occurrenceCode,
+        status: "CANCELADO",
+      });
+    }
+  }
+
+  const batch = await db.cnabBatch.create({
+    data: {
+      companyId,
+      direction: "RETORNO",
+      layout: parsed.layout,
+      bankCode: parsed.bankCode,
+      sequenceNumber: parsed.sequenceNumber,
+      fileName: fileName || `RETORNO_${parsed.bankCode}_${parsed.layout}_${Date.now()}.RET`,
+      content,
+      boletosCount: parsed.occurrences.length,
+      processedSummary: summary,
+    },
+  });
+
+  return {
+    batch,
+    summary,
+  };
+}
+
+export async function listCnabBatches(companyId, query = {}, db = prisma) {
+  const where = { companyId };
+  if (query.direction) {
+    where.direction = String(query.direction).trim().toUpperCase();
+  }
+  const rows = await db.cnabBatch.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    select: {
+      id: true,
+      companyId: true,
+      direction: true,
+      layout: true,
+      bankCode: true,
+      sequenceNumber: true,
+      fileName: true,
+      boletosCount: true,
+      processedSummary: true,
+      createdAt: true,
+    },
+  });
+  return { data: rows };
 }

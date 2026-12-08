@@ -760,6 +760,169 @@ async function main() {
     });
   }
 
+  // 7. 2 CT-e de exemplo (TransportDocument) + 1 SPED de exemplo (SpedImportSession com divergência real)
+  const cte1Key = "35261242851930000177570010000001011000001015";
+  const cte2Key = "35261242851930000177570010000001021000001026";
+  const cte1Xml = `<?xml version="1.0" encoding="UTF-8"?><CTe><infCte versao="4.00" Id="CTe${cte1Key}"><ide><mod>57</mod><serie>1</serie><nCT>101</nCT><CFOP>5353</CFOP></ide><emit><CNPJ>${company.cnpj}</CNPJ><xNome>${company.legalName}</xNome></emit><dest><CNPJ>${clients[0].cnpj}</CNPJ><xNome>${clients[0].razaoSocial}</xNome></dest><vPrest><vTPrest>850.00</vTPrest><vRec>850.00</vRec></vPrest></infCte></CTe>`;
+  const cte2Xml = `<?xml version="1.0" encoding="UTF-8"?><CTe><infCte versao="4.00" Id="CTe${cte2Key}"><ide><mod>57</mod><serie>1</serie><nCT>102</nCT><CFOP>6353</CFOP></ide><emit><CNPJ>${company.cnpj}</CNPJ><xNome>${company.legalName}</xNome></emit><dest><CNPJ>${clients[1].cnpj}</CNPJ><xNome>${clients[1].razaoSocial}</xNome></dest><vPrest><vTPrest>1240.00</vTPrest><vRec>1240.00</vRec></vPrest></infCte></CTe>`;
+
+  const cte1 = await prisma.transportDocument.upsert({
+    where: { companyId_accessKey: { companyId: company.id, accessKey: cte1Key } },
+    update: {
+      number: "101",
+      series: "1",
+      totalAmount: 850.0,
+      status: "AUTHORIZED",
+    },
+    create: {
+      companyId: company.id,
+      accessKey: cte1Key,
+      number: "101",
+      series: "1",
+      emissionDate: addDays(now, -5),
+      issuerCnpj: company.cnpj,
+      issuerName: company.legalName,
+      recipientCnpj: clients[0].cnpj,
+      recipientName: clients[0].razaoSocial,
+      totalAmount: 850.0,
+      status: "AUTHORIZED",
+      xmlStorageKey: `cte/${company.id}/${cte1Key}.xml`,
+      rawXml: cte1Xml,
+      rawXmlHash: sha256(cte1Xml),
+    },
+  });
+
+  const cte2 = await prisma.transportDocument.upsert({
+    where: { companyId_accessKey: { companyId: company.id, accessKey: cte2Key } },
+    update: {
+      number: "102",
+      series: "1",
+      totalAmount: 1240.0,
+      status: "AUTHORIZED",
+    },
+    create: {
+      companyId: company.id,
+      accessKey: cte2Key,
+      number: "102",
+      series: "1",
+      emissionDate: addDays(now, -3),
+      issuerCnpj: company.cnpj,
+      issuerName: company.legalName,
+      recipientCnpj: clients[1].cnpj,
+      recipientName: clients[1].razaoSocial,
+      totalAmount: 1240.0,
+      status: "AUTHORIZED",
+      xmlStorageKey: `cte/${company.id}/${cte2Key}.xml`,
+      rawXml: cte2Xml,
+      rawXmlHash: sha256(cte2Xml),
+    },
+  });
+
+  const sampleSpedFileName = "SPED_FISCAL_DEMO_122026.txt";
+  const missingCteKey = "35261242851930000177570010000001031000001037";
+  const sampleSpedContent = [
+    `|0000|018|0|01122026|31122026|${company.legalName}|${company.cnpj}||SP|110042490114|3550308|||A|1|`,
+    "|0001|0|",
+    "|0990|2|",
+    "|D001|0|",
+    `|D100|1|0||57|00|1||101|${cte1Key}|03122026|03122026|0||790,00|0,00|0|790,00|790,00|0,00|0,00|0,00||`,
+    "|D190|000|5353|12,00|790,00|790,00|94,80|0,00||",
+    `|D100|1|0||57|00|1||103|${missingCteKey}|04122026|04122026|0||460,00|0,00|0|460,00|460,00|0,00|0,00|0,00||`,
+    "|D190|000|5353|12,00|460,00|460,00|55,20|0,00||",
+    "|D990|6|",
+    "|9001|0|",
+    "|9900|0000|1|",
+    "|9900|D100|2|",
+    "|9900|D190|2|",
+    "|9990|5|",
+    "|9999|15|",
+  ].join("\n");
+
+  const sampleDivergences = [
+    {
+      id: `div-val-${cte1.id}`,
+      type: "VALUE_MISMATCH",
+      severity: "ERROR",
+      lineNumber: 5,
+      d190LineNumber: 6,
+      number: "101",
+      series: "1",
+      accessKey: cte1Key,
+      spedAmount: 790.0,
+      systemAmount: 850.0,
+      spedCfop: "5353",
+      systemCfop: "5353",
+      spedAccessKey: cte1Key,
+      systemAccessKey: cte1Key,
+      systemCteId: cte1.id,
+      emissionDate: cte1.emissionDate.toISOString(),
+      message: "Divergência de valor no CT-e nº 101: SPED R$ 790.00 × Sistema R$ 850.00.",
+      resolved: false,
+    },
+    {
+      id: "div-sped-2",
+      type: "MISSING_IN_SYSTEM",
+      severity: "WARNING",
+      lineNumber: 7,
+      d190LineNumber: 8,
+      number: "103",
+      series: "1",
+      accessKey: missingCteKey,
+      spedAmount: 460.0,
+      systemAmount: null,
+      spedCfop: "5353",
+      systemCfop: null,
+      spedAccessKey: missingCteKey,
+      systemAccessKey: null,
+      systemCteId: null,
+      emissionDate: addDays(now, -4).toISOString(),
+      message: "CT-e nº 103 (linha 7) presente no SPED, mas ausente no sistema.",
+      resolved: false,
+    },
+    {
+      id: `div-sys-${cte2.id}`,
+      type: "MISSING_IN_SPED",
+      severity: "WARNING",
+      lineNumber: null,
+      d190LineNumber: null,
+      number: "102",
+      series: "1",
+      accessKey: cte2Key,
+      spedAmount: null,
+      systemAmount: 1240.0,
+      spedCfop: null,
+      systemCfop: "6353",
+      spedAccessKey: null,
+      systemAccessKey: cte2Key,
+      systemCteId: cte2.id,
+      emissionDate: cte2.emissionDate.toISOString(),
+      message: "CT-e nº 102 existe no sistema, mas falta incluir no SPED.",
+      resolved: false,
+    },
+  ];
+
+  let spedSession = await prisma.spedImportSession.findFirst({
+    where: { companyId: company.id, fileName: sampleSpedFileName },
+  });
+  if (!spedSession) {
+    spedSession = await prisma.spedImportSession.create({
+      data: {
+        companyId: company.id,
+        fileName: sampleSpedFileName,
+        spedType: "EFD_ICMS_IPI",
+        periodLabel: "12/2026",
+        cnpj: company.cnpj,
+        originalContent: sampleSpedContent,
+        correctedContent: null,
+        totalLines: 15,
+        cteCount: 2,
+        divergencesJson: sampleDivergences,
+        correctionLogsJson: [],
+        status: "IMPORTED",
+      },
+    });
+  }
+
   console.log(
     JSON.stringify(
       {
@@ -774,6 +937,15 @@ async function main() {
           { id: boletoVencido.boleto.id, status: boletoVencido.boleto.status },
           { id: boletoLiquidado.boleto.id, status: boletoLiquidado.boleto.status },
         ],
+        ctes: [
+          { id: cte1.id, number: cte1.number, totalAmount: Number(cte1.totalAmount) },
+          { id: cte2.id, number: cte2.number, totalAmount: Number(cte2.totalAmount) },
+        ],
+        spedImportSession: {
+          id: spedSession.id,
+          fileName: spedSession.fileName,
+          status: spedSession.status,
+        },
         webhookLogId: webhookLog.id,
         alertId: alertRecord.id,
       },

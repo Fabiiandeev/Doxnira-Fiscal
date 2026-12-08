@@ -4,15 +4,20 @@ import { asyncHandler, sendSuccess } from "../../utils/response.js";
 import { writeAudit } from "../audit/audit.service.js";
 import {
   cancelBoleto,
+  generateCnabRemessaBatch,
+  getBankConfig,
   getBoletoDetail,
   issueBoletos,
   listBoletos,
+  listCnabBatches,
   listReceivables,
   listWebhookLogs,
   manualSettleBoleto,
   processBoletoWebhook,
+  processCnabRetornoBatch,
   renderBoletoHtml,
   resendBoleto,
+  saveBankConfig,
   simulateBoletoWebhook,
 } from "./boleto.service.js";
 
@@ -52,6 +57,87 @@ boletosRouter.get(
   asyncHandler(async (request, response) => {
     const result = await listWebhookLogs(request.company.id, request.query);
     sendSuccess(response, result);
+  }),
+);
+
+boletosRouter.get(
+  "/bank-config",
+  asyncHandler(async (request, response) => {
+    const result = await getBankConfig(request.company.id);
+    sendSuccess(response, result);
+  }),
+);
+
+boletosRouter.put(
+  "/bank-config",
+  asyncHandler(async (request, response) => {
+    const result = await saveBankConfig(request.company.id, request.body || {});
+    await writeAudit({
+      request,
+      action: "boleto.bank_config.updated",
+      companyId: request.company.id,
+      entityType: "BoletoBankConfig",
+      entityId: result.data.id,
+      metadata: {
+        bankCode: result.data.bankCode,
+        cnabLayout: result.data.cnabLayout,
+        wallet: result.data.wallet,
+      },
+    });
+    sendSuccess(response, { ...result, message: "Configuração bancária CNAB salva com sucesso." });
+  }),
+);
+
+boletosRouter.get(
+  "/cnab/batches",
+  asyncHandler(async (request, response) => {
+    const result = await listCnabBatches(request.company.id, request.query);
+    sendSuccess(response, result);
+  }),
+);
+
+boletosRouter.post(
+  "/cnab/remessa",
+  asyncHandler(async (request, response) => {
+    const result = await generateCnabRemessaBatch(request.company.id, request.body || {}, request.user);
+    await writeAudit({
+      request,
+      action: "boleto.cnab_remessa.generated",
+      companyId: request.company.id,
+      entityType: "CnabBatch",
+      entityId: result.batch.id,
+      metadata: {
+        layout: result.layout,
+        bankCode: result.bankCode,
+        sequenceNumber: result.sequenceNumber,
+        boletosCount: result.boletosCount,
+        fileName: result.fileName,
+      },
+    });
+    sendSuccess(response, { ...result, message: `Remessa CNAB ${result.layout} nº ${result.sequenceNumber} gerada com sucesso.` }, 201);
+  }),
+);
+
+boletosRouter.post(
+  "/cnab/retorno",
+  asyncHandler(async (request, response) => {
+    const result = await processCnabRetornoBatch(request.company.id, request.body || {}, request.user);
+    await writeAudit({
+      request,
+      action: "boleto.cnab_retorno.processed",
+      companyId: request.company.id,
+      entityType: "CnabBatch",
+      entityId: result.batch.id,
+      metadata: {
+        layout: result.summary.layout,
+        bankCode: result.summary.bankCode,
+        authorizedCount: result.summary.authorizedCount,
+        rejectedCount: result.summary.rejectedCount,
+        settledCount: result.summary.settledCount,
+        canceledCount: result.summary.canceledCount,
+      },
+    });
+    sendSuccess(response, { ...result, message: "Arquivo de retorno CNAB processado com sucesso." }, 201);
   }),
 );
 

@@ -14,6 +14,13 @@ import { importCteXml } from "../../services/document-link.service.js";
 import { parseCteXml } from "../../services/cte-parser.service.js";
 import { autoHealCteRejection, validateCtePayload } from "../../services/cte-validation.service.js";
 import { writeAudit } from "../audit/audit.service.js";
+import {
+  autoCorrectSpedSession,
+  correctSpedDivergence,
+  importMissingCteFromSped,
+  importSpedSession,
+  listSpedImportSessions,
+} from "./cte-sped-import.service.js";
 
 const nfeXmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -465,6 +472,122 @@ cteRouter.get("/:cteId/dacte", asyncHandler(async (request, response) => {
   response.setHeader("Content-Disposition", `inline; filename="dacte-${cte.number || cte.id}.html"`);
   return response.status(200).send(html);
 }));
+
+cteRouter.post(
+  "/sped/import",
+  rateLimit({ key: "cte-sped-import", max: 30 }),
+  asyncHandler(async (request, response) => {
+    const fileName = String(request.body?.fileName || `SPED_${Date.now()}.txt`).trim();
+    const content = String(request.body?.content || "");
+    const result = await importSpedSession(request.company.id, { fileName, content });
+    await writeAudit({
+      request,
+      action: "cte.sped.imported",
+      companyId: request.company.id,
+      entityType: "SpedImportSession",
+      entityId: result.session.id,
+      metadata: {
+        fileName: result.session.fileName,
+        totalLines: result.session.totalLines,
+        cteCount: result.session.cteCount,
+        openDivergences: result.summary.openDivergences,
+      },
+    });
+    sendSuccess(response, result, 201);
+  }),
+);
+
+cteRouter.get(
+  "/sped/imports",
+  asyncHandler(async (request, response) => {
+    const result = await listSpedImportSessions(request.company.id);
+    sendSuccess(response, result);
+  }),
+);
+
+cteRouter.post(
+  "/sped/imports/:importId/import-missing",
+  asyncHandler(async (request, response) => {
+    const result = await importMissingCteFromSped(
+      request.company.id,
+      request.params.importId,
+      request.body || {},
+      request.user,
+    );
+    await writeAudit({
+      request,
+      action: "cte.sped.import_missing_cte",
+      companyId: request.company.id,
+      entityType: "SpedImportSession",
+      entityId: request.params.importId,
+      metadata: { cteId: result.cte.id, divergenceId: request.body?.divergenceId },
+    });
+    sendSuccess(response, result, 201);
+  }),
+);
+
+cteRouter.post(
+  "/sped/imports/:importId/correct",
+  asyncHandler(async (request, response) => {
+    const result = await correctSpedDivergence(
+      request.company.id,
+      request.params.importId,
+      request.body || {},
+      request.user,
+    );
+    await writeAudit({
+      request,
+      action: "cte.sped.corrected",
+      companyId: request.company.id,
+      entityType: "SpedImportSession",
+      entityId: request.params.importId,
+      metadata: result.logEntry,
+    });
+    sendSuccess(response, result);
+  }),
+);
+
+cteRouter.post(
+  "/sped/imports/:importId/auto-correct",
+  asyncHandler(async (request, response) => {
+    const result = await autoCorrectSpedSession(
+      request.company.id,
+      request.params.importId,
+      request.user,
+    );
+    await writeAudit({
+      request,
+      action: "cte.sped.auto_corrected",
+      companyId: request.company.id,
+      entityType: "SpedImportSession",
+      entityId: request.params.importId,
+      metadata: { correctedCount: result.correctedCount },
+    });
+    sendSuccess(response, result);
+  }),
+);
+
+cteRouter.get(
+  "/sped/imports/:importId/download-corrected",
+  asyncHandler(async (request, response) => {
+    const session = await prisma.spedImportSession.findFirst({
+      where: { id: request.params.importId, companyId: request.company.id },
+    });
+    if (!session) {
+      throw new AppError("Sessão de importação SPED não encontrada.", "SPED_IMPORT_NOT_FOUND", 404);
+    }
+    const content = session.correctedContent || session.originalContent;
+    const baseName = session.fileName.replace(/\.txt$/i, "");
+    const fileName = `${baseName}-corrigido.txt`;
+    if (String(request.query.format || "").toLowerCase() === "json") {
+      sendSuccess(response, { id: session.id, fileName, content });
+      return;
+    }
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
+    response.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    response.status(200).send(content);
+  }),
+);
 
 cteRouter.get("/:cteId", asyncHandler(async (request, response) => {
   sendSuccess(response, await findCte(request.company.id, request.params.cteId));
