@@ -26,6 +26,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 import { PageHeader } from "@/components/page-header";
 import { useCompanyContext } from "@/components/providers/company-provider";
@@ -97,9 +98,25 @@ function todayInput() {
 
 export function BoletosView() {
   const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
   const { activeCompanyId } = useCompanyContext();
 
-  const [tab, setTab] = useState<TabKey>("boletos");
+  const initialTab = (() => {
+    const t = searchParams?.get("tab");
+    if (t === "receivables" || t === "cnab" || t === "webhooks" || t === "boletos") {
+      return t;
+    }
+    return "boletos";
+  })();
+
+  const [tab, setTab] = useState<TabKey>(initialTab);
+
+  useEffect(() => {
+    const t = searchParams?.get("tab");
+    if (t === "receivables" || t === "cnab" || t === "webhooks" || t === "boletos") {
+      setTab(t);
+    }
+  }, [searchParams]);
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -536,14 +553,14 @@ export function BoletosView() {
               type="button"
               onClick={() => setTab(item.key)}
               className={cn(
-                "inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-extrabold transition",
+                "inline-flex max-w-full items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition sm:gap-2 sm:px-4 sm:py-2.5",
                 active
                   ? "border-ink bg-lime text-ink shadow-sm"
                   : "border-line bg-white text-subtle hover:bg-muted hover:text-ink",
               )}
             >
-              <Icon className="h-4 w-4" />
-              {item.label}
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
             </button>
           );
         })}
@@ -552,19 +569,19 @@ export function BoletosView() {
       {tab === "boletos" && (
         <Card className="overflow-hidden">
           <div className="grid gap-3 border-b border-line p-4 md:grid-cols-4">
-            <div className="relative md:col-span-2">
+            <div className="relative min-w-0 md:col-span-2">
               <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="h-10 rounded-xl pl-10"
+                className="h-10 w-full rounded-xl pl-10"
                 placeholder="Buscar por cliente, CNPJ/CPF, NF-e, pedido ou linha digitável..."
               />
             </div>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-10 rounded-xl border border-line bg-white px-3 text-xs font-bold outline-none"
+              className="h-10 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-xs font-bold outline-none"
             >
               <option value="">Todos os status (9)</option>
               {Object.entries(BOLETO_STATUS_META).map(([key, meta]) => (
@@ -573,19 +590,19 @@ export function BoletosView() {
                 </option>
               ))}
             </select>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid min-w-0 grid-cols-2 gap-2">
               <input
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="h-10 rounded-xl border border-line bg-white px-2 text-xs outline-none"
+                className="h-10 w-full min-w-0 rounded-xl border border-line bg-white px-2 text-xs outline-none"
                 title="Vencimento inicial"
               />
               <input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="h-10 rounded-xl border border-line bg-white px-2 text-xs outline-none"
+                className="h-10 w-full min-w-0 rounded-xl border border-line bg-white px-2 text-xs outline-none"
                 title="Vencimento final"
               />
             </div>

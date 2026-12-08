@@ -28,10 +28,12 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { TabelaAcoes } from "@/components/ui/tabela-acoes";
+import { ApiError } from "@/lib/api";
 import {
   autoFixClient,
   deleteClient,
   listClients,
+  updateClient,
   validateSavedClient,
 } from "@/lib/services/cliente-service";
 import type { IntelligentClient } from "@/lib/client-types";
@@ -51,6 +53,9 @@ function clientDocument(client: IntelligentClient) {
 
 function fiscalStatus(client: IntelligentClient) {
   const situation = String(client.situacaoCadastral || "").toUpperCase();
+  if (situation === "INATIVA" || situation === "INATIVO") {
+    return { label: "Inativo", tone: "neutral" as const, key: "blocked" };
+  }
   const blocked = ["BAIXADA", "SUSPENSA", "NULA", "INAPTA"].some((status) => situation.includes(status));
   if (blocked) return { label: "Bloqueado", tone: "danger" as const, key: "blocked" };
   const missingRequired = client.tipoPessoa === "PJ"
@@ -97,6 +102,11 @@ export function ClientsView() {
   const [actionId, setActionId] = useState<string | null>(null);
   const [sendModalClient, setSendModalClient] = useState<IntelligentClient | null>(null);
   const [sendModalMode, setSendModalMode] = useState<"nota" | "boleto">("nota");
+  const [linkedDeleteTarget, setLinkedDeleteTarget] = useState<{
+    client: IntelligentClient;
+    message: string;
+  } | null>(null);
+  const [inactivatingLinked, setInactivatingLinked] = useState(false);
 
   const fetchClients = useCallback(async (q?: string) => {
     try {
@@ -226,25 +236,65 @@ export function ClientsView() {
 
   async function handleDelete(client: IntelligentClient) {
     const confirmed = await confirm({
-      title: "Inativar cliente",
-      description: `Confirma remover ${clientName(client)} do cadastro ativo? Esta ação não apaga documentos fiscais já importados.`,
-      confirmLabel: "Inativar",
+      title: "Excluir cliente",
+      description: `Tem certeza que deseja excluir este cliente (${clientName(client)})?`,
+      confirmLabel: "Excluir",
       tone: "danger",
     });
     if (!confirmed) return;
     setActionId(client.id);
     try {
       await deleteClient(client.id);
-      notify({ title: "Cliente inativado", tone: "success" });
+      notify({ title: "Cliente excluído com sucesso", tone: "success" });
       await fetchClients(search.trim() || undefined);
     } catch (error) {
-      notify({ title: "Erro ao inativar cliente", description: error instanceof Error ? error.message : undefined, tone: "error" });
+      if (
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.code === "CLIENT_HAS_LINKED_RECORDS"
+      ) {
+        setLinkedDeleteTarget({
+          client,
+          message:
+            error.message ||
+            "Cliente possui notas/boletos vinculados e não pode ser excluído. Deseja inativar?",
+        });
+      } else {
+        notify({
+          title: "Erro ao excluir cliente",
+          description: error instanceof Error ? error.message : undefined,
+          tone: "error",
+        });
+      }
     } finally {
       setActionId(null);
     }
   }
 
-  const selectClass = "h-10 rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink outline-none";
+  async function handleInactivateLinkedClient() {
+    if (!linkedDeleteTarget) return;
+    setInactivatingLinked(true);
+    try {
+      await updateClient(linkedDeleteTarget.client.id, { situacaoCadastral: "INATIVA" });
+      notify({
+        title: "Cliente inativado",
+        description: `${clientName(linkedDeleteTarget.client)} foi marcado como inativo.`,
+        tone: "success",
+      });
+      setLinkedDeleteTarget(null);
+      await fetchClients(search.trim() || undefined);
+    } catch (error) {
+      notify({
+        title: "Erro ao inativar cliente",
+        description: error instanceof Error ? error.message : undefined,
+        tone: "error",
+      });
+    } finally {
+      setInactivatingLinked(false);
+    }
+  }
+
+  const selectClass = "h-10 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink outline-none";
 
   if (loading && clients.length === 0) {
     return (
@@ -270,7 +320,7 @@ export function ClientsView() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 max-w-full space-y-5">
       <PageHeader
         eyebrow="Cadastros"
         title="Clientes"
@@ -310,8 +360,8 @@ export function ClientsView() {
       </div>
 
       <Card className="p-4">
-        <div className="grid gap-3 xl:grid-cols-[minmax(260px,1fr)_repeat(6,auto)]">
-          <div className="relative">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[minmax(260px,1fr)_repeat(6,auto)]">
+          <div className="relative min-w-0 sm:col-span-2 lg:col-span-4 xl:col-span-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
             <Input
               value={search}
@@ -394,7 +444,7 @@ export function ClientsView() {
                   <th className="px-4 py-3 text-left">Status fiscal</th>
                   <th className="px-4 py-3 text-center">Pendências</th>
                   <th className="px-4 py-3 text-left">Última atualização</th>
-                  <th className="w-[168px] shrink-0 px-4 py-3 text-right">Ações</th>
+                  <th className="w-12 shrink-0 px-3 py-3 text-right sm:w-[168px] sm:px-4">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -421,7 +471,7 @@ export function ClientsView() {
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-sm text-subtle">{new Date(client.updatedAt).toLocaleString("pt-BR")}</td>
-                      <td className="w-[168px] shrink-0 px-4 py-3.5">
+                      <td className="w-12 shrink-0 px-3 py-3.5 sm:w-[168px] sm:px-4">
                         <TabelaAcoes
                           viewHref={`/customers/${client.id}`}
                           editHref={`/customers/${client.id}/edit`}
@@ -549,6 +599,36 @@ export function ClientsView() {
           </div>
           <div className="mt-5 flex justify-end">
             <Button variant="ghost" onClick={() => setSendModalClient(null)}>Fechar</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(linkedDeleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !inactivatingLinked) setLinkedDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>Não é possível excluir o cliente</DialogTitle>
+          <DialogDescription>
+            {linkedDeleteTarget?.message}
+          </DialogDescription>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={inactivatingLinked}
+              onClick={() => setLinkedDeleteTarget(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              disabled={inactivatingLinked}
+              onClick={handleInactivateLinkedClient}
+            >
+              {inactivatingLinked ? "Inativando..." : "Inativar cliente"}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

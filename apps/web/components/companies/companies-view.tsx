@@ -12,8 +12,10 @@ import {
   Star,
 } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { CompanyFormView } from "@/components/companies/company-form-view";
 import { PageHeader } from "@/components/page-header";
 import {
   SmartDashboardGrid,
@@ -88,6 +90,17 @@ function companyMatchesSearch(company: Company, search: string) {
 }
 
 export function CompaniesView() {
+  const searchParams = useSearchParams();
+  const isNewMode = searchParams?.get("new") === "1";
+
+  if (isNewMode) {
+    return <CompanyFormView />;
+  }
+
+  return <CompaniesListContent />;
+}
+
+function CompaniesListContent() {
   const queryClient = useQueryClient();
   const { confirm } = useConfirmDialog();
   const { activeCompanyId, selectCompany } = useCompany();

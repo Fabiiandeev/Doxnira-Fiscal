@@ -691,51 +691,92 @@ function Breadcrumbs() {
   );
 }
 
-function BoletoLiquidationBanner({ companyId }: { companyId?: string }) {
+function BoletoLiquidationBanner({
+  companyId,
+  alerts,
+}: {
+  companyId?: string;
+  alerts: Awaited<ReturnType<typeof listAlerts>>["data"];
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
 
-  const alertsQuery = useQuery({
-    queryKey: ["boleto-liquidation-alerts", companyId],
-    queryFn: () => listAlerts(companyId!, "open"),
-    enabled: Boolean(companyId),
-    refetchInterval: 30_000,
-  });
+  useEffect(() => {
+    setDismissedIds([]);
+  }, [companyId]);
 
   const markReadMutation = useMutation({
     mutationFn: (alertId: string) => updateAlert(companyId!, alertId, "resolve"),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["boleto-liquidation-alerts", companyId] });
+      queryClient.invalidateQueries({ queryKey: ["boleto-liquidation-alerts"] });
       queryClient.invalidateQueries({ queryKey: ["alerts"] });
+      queryClient.invalidateQueries({ queryKey: ["companies"] });
+    },
+    onError: (error) => {
+      notify({
+        title: "Não foi possível marcar alerta como lido",
+        description: error instanceof Error ? error.message : undefined,
+        tone: "error",
+      });
     },
   });
 
-  const openBoletoAlerts = (alertsQuery.data?.data ?? []).filter(
-    (alert) => alert.type === "boleto_liquidado" && !alert.readAt && alert.status !== "resolved",
+  const openBoletoAlerts = alerts.filter(
+    (alert) =>
+      alert.type === "boleto_liquidado" &&
+      !alert.readAt &&
+      alert.status !== "resolved" &&
+      !dismissedIds.includes(alert.id),
   );
 
-  if (openBoletoAlerts.length === 0) return null;
+  if (!companyId || openBoletoAlerts.length === 0) return null;
 
   const latest = openBoletoAlerts[0];
+  const extraCount = openBoletoAlerts.length - 1;
+  const rawTitle = latest.title?.trim() || "";
+  const headline = rawTitle
+    ? /^boleto liquidado!/i.test(rawTitle)
+      ? rawTitle
+      : `Boleto liquidado! ${rawTitle}`
+    : "Boleto liquidado!";
 
   return (
-    <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-2.5 md:px-5">
+    <div
+      role="status"
+      data-testid="boleto-liquidation-banner"
+      className="border-b border-emerald-200 bg-emerald-50 px-4 py-2.5 md:px-5"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-xs text-emerald-950">
+        <div className="flex min-w-0 items-center gap-2.5 text-xs text-emerald-950">
           <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-emerald-600 text-white">
             <CheckCircle2 className="h-4 w-4" />
           </span>
-          <div>
-            <p className="font-extrabold">
-              {latest.title || "Boleto Liquidado!"}
-              {openBoletoAlerts.length > 1 ? ` (+${openBoletoAlerts.length - 1} alerta(s))` : ""}
-            </p>
-            <p className="text-[11px] font-medium text-emerald-900">{latest.message}</p>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-extrabold">{headline}</p>
+              {extraCount > 0 && (
+                <span className="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                  + {extraCount} {extraCount === 1 ? "alerta" : "alertas"}
+                </span>
+              )}
+            </div>
+            {latest.message && (
+              <p className="text-[11px] font-medium text-emerald-900">{latest.message}</p>
+            )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="lime" onClick={() => router.push("/boletos")}>
             Ver boleto
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => router.push("/boletos?tab=receivables")}
+          >
+            Ver conta a receber
           </Button>
           <Button
             size="sm"
@@ -744,6 +785,14 @@ function BoletoLiquidationBanner({ companyId }: { companyId?: string }) {
             onClick={() => markReadMutation.mutate(latest.id)}
           >
             Marcar como lido
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setDismissedIds((prev) => [...prev, latest.id])}
+            aria-label="Fechar aviso"
+          >
+            Fechar
           </Button>
         </div>
       </div>
@@ -763,6 +812,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useCompanyContext();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [ready, setReady] = useState(true);
+  const resolvedCompanyId = activeCompanyId ?? activeCompany?.id ?? undefined;
+
+  const openAlertsQuery = useQuery({
+    queryKey: ["boleto-liquidation-alerts", resolvedCompanyId],
+    queryFn: () => listAlerts(resolvedCompanyId!, "open"),
+    enabled: Boolean(resolvedCompanyId),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -786,7 +845,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (!ready) return <div className="min-h-screen animate-pulse bg-canvas" />;
 
   const documentCount = activeCompany?._count?.fiscalDocuments || 0;
-  const alertCount = activeCompany?._count?.alerts || 0;
+  const openAlerts = openAlertsQuery.data?.data ?? [];
+  const alertCount = openAlertsQuery.data?.pagination?.total ?? openAlerts.length;
 
   function changeCompany(id: string) {
     selectCompany(id);
@@ -836,7 +896,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onLogout={signOut}
           />
           <Breadcrumbs />
-          <BoletoLiquidationBanner companyId={activeCompany?.id} />
+          <BoletoLiquidationBanner companyId={resolvedCompanyId} alerts={openAlerts} />
           <main className="px-4 pb-10 pt-4 md:px-5">{children}</main>
         </div>
       </div>

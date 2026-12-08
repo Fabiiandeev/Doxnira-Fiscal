@@ -9,6 +9,7 @@ import { AppError } from "../../utils/app-error.js";
 import { isValidCnpj, normalizeCnpj } from "../../utils/cnpj.js";
 import { asyncHandler, sendSuccess } from "../../utils/response.js";
 import { resolveCnpjData } from "../../services/data-resolver.service.js";
+import { lookupCompanyFiscalData } from "../../services/cnpj-lookup.service.js";
 import { writeAudit } from "../audit/audit.service.js";
 
 const companySchema = z.object({
@@ -566,6 +567,34 @@ companiesRouter.post(
       entityId: company.id,
     });
     sendSuccess(response, company, 201);
+  }),
+);
+
+companiesRouter.get(
+  "/cnpj/:cnpj",
+  asyncHandler(async (request, response) => {
+    const digits = normalizeCnpj(request.params.cnpj || "");
+    if (!isValidCnpj(digits)) {
+      throw new AppError("CNPJ inválido.", "INVALID_CNPJ_FORMAT", 422, [], { field: "cnpj" });
+    }
+
+    try {
+      const data = await lookupCompanyFiscalData(digits);
+      sendSuccess(response, data);
+    } catch (error) {
+      if (error instanceof AppError) {
+        if (error.code === "INVALID_CNPJ_FORMAT") {
+          throw new AppError("CNPJ inválido.", "INVALID_CNPJ_FORMAT", 422, [], { field: "cnpj" });
+        }
+        if (error.code === "CNPJ_NOT_FOUND") {
+          throw new AppError("CNPJ não encontrado.", "CNPJ_NOT_FOUND", 404, [], { field: "cnpj" });
+        }
+        if (error.statusCode >= 400 && error.statusCode < 500) {
+          throw error;
+        }
+      }
+      throw new AppError("CNPJ não encontrado.", "CNPJ_NOT_FOUND", 404, [], { field: "cnpj" });
+    }
   }),
 );
 

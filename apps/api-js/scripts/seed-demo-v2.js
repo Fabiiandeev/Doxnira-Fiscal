@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import bcrypt from "bcryptjs";
 import { config as loadDotenv } from "dotenv";
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -478,6 +479,41 @@ async function main() {
     },
   });
 
+  const accountantPasswordHash = await bcrypt.hash("123456", 10);
+  const accountantUser = await prisma.user.upsert({
+    where: { email: "contador@doxnira.com.br" },
+    update: {
+      name: "Dra. Mariana Almeida (Contadora Demo)",
+      passwordHash: accountantPasswordHash,
+      role: "ACCOUNTANT",
+    },
+    create: {
+      name: "Dra. Mariana Almeida (Contadora Demo)",
+      email: "contador@doxnira.com.br",
+      passwordHash: accountantPasswordHash,
+      role: "ACCOUNTANT",
+    },
+  });
+
+  const accountantMembership = await prisma.accountantMembership.upsert({
+    where: {
+      officeId_userId: {
+        officeId: office.id,
+        userId: accountantUser.id,
+      },
+    },
+    update: {
+      role: "OWNER",
+      status: "ACTIVE",
+    },
+    create: {
+      officeId: office.id,
+      userId: accountantUser.id,
+      role: "OWNER",
+      status: "ACTIVE",
+    },
+  });
+
   const allSevenPermissions = {
     viewFiscal: true,
     downloadXml: true,
@@ -932,6 +968,12 @@ async function main() {
         clientsCount: clients.length,
         fiscalDocumentsCount: notes.length,
         accountantOffice: { id: office.id, name: office.name, linkId: accountantLink.id },
+        accountantUser: {
+          id: accountantUser.id,
+          email: accountantUser.email,
+          role: accountantUser.role,
+          membershipId: accountantMembership.id,
+        },
         boletos: [
           { id: boletoEnviado.boleto.id, status: boletoEnviado.boleto.status },
           { id: boletoVencido.boleto.id, status: boletoVencido.boleto.status },
