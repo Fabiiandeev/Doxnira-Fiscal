@@ -621,6 +621,10 @@ model Company {
   subscriptionHistories     SubscriptionHistory[]
   billingCustomers          BillingCustomer[]
   billingProviderEvents     BillingProviderEvent[]
+  boletos                   Boleto[]
+  boletoEvents              BoletoEvent[]
+  receivables               Receivable[]
+  webhookLogs               WebhookLog[]
 
   @@index([ownerId])
   @@map("companies")
@@ -3168,4 +3172,120 @@ model SpedRetOperation {
 
   @@index([companyId, periodYear, periodMonth])
   @@map("sped_ret_operations")
+}
+
+model Boleto {
+  id                String    @id @default(uuid()) @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  providerId        String?   @map("provider_id") @db.VarChar(120)
+  nfeDocumentId     String?   @map("nfe_document_id") @db.Uuid
+  nfeNumber         String?   @map("nfe_number") @db.VarChar(30)
+  orderId           String?   @map("order_id") @db.VarChar(80)
+  clientId          String?   @map("client_id") @db.Uuid
+  clientName        String    @map("client_name") @db.VarChar(255)
+  clientDocument    String?   @map("client_document") @db.VarChar(20)
+  clientEmail       String?   @map("client_email") @db.VarChar(180)
+  amount            Decimal   @db.Decimal(15, 2)
+  dueDate           DateTime  @map("due_date")
+  issuedAt          DateTime  @default(now()) @map("issued_at")
+  barcode           String?   @db.VarChar(60)
+  digitableLine     String?   @map("digitable_line") @db.VarChar(80)
+  pixCopyPaste      String?   @map("pix_copy_paste") @db.Text
+  pdfUrl            String?   @map("pdf_url") @db.VarChar(500)
+  status            String    @default("AGUARDANDO_EMISSAO") @db.VarChar(30)
+  sentAt            DateTime? @map("sent_at")
+  sentChannel       String?   @map("sent_channel") @db.VarChar(40)
+  paidAt            DateTime? @map("paid_at")
+  paidAmount        Decimal?  @map("paid_amount") @db.Decimal(15, 2)
+  settledAt         DateTime? @map("settled_at")
+  settlementMethod  String?   @map("settlement_method") @db.VarChar(60)
+  cancelReason      String?   @map("cancel_reason") @db.Text
+  canceledBy        String?   @map("canceled_by") @db.VarChar(160)
+  failureReason     String?   @map("failure_reason") @db.Text
+  interestRate      Decimal?  @map("interest_rate") @db.Decimal(8, 4)
+  fineRate          Decimal?  @map("fine_rate") @db.Decimal(8, 4)
+  instructions      String?   @db.Text
+  installmentNumber Int       @default(1) @map("installment_number")
+  totalInstallments Int       @default(1) @map("total_installments")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  company     Company       @relation(fields: [companyId], references: [id])
+  events      BoletoEvent[]
+  receivables Receivable[]
+
+  @@index([companyId, status])
+  @@index([companyId, dueDate])
+  @@index([companyId, nfeDocumentId])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([providerId])
+  @@map("boletos")
+}
+
+model BoletoEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  boletoId    String   @map("boleto_id") @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  eventType   String   @map("event_type") @db.VarChar(60)
+  description String   @db.Text
+  actor       String?  @db.VarChar(160)
+  channel     String?  @db.VarChar(40)
+  reason      String?  @db.Text
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  boleto  Boleto  @relation(fields: [boletoId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@index([boletoId, createdAt(sort: Asc)])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("boleto_events")
+}
+
+model Receivable {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @map("company_id") @db.Uuid
+  boletoId         String?   @map("boleto_id") @db.Uuid
+  nfeDocumentId    String?   @map("nfe_document_id") @db.Uuid
+  orderId          String?   @map("order_id") @db.VarChar(80)
+  clientId         String?   @map("client_id") @db.Uuid
+  clientName       String    @map("client_name") @db.VarChar(255)
+  description      String    @db.VarChar(255)
+  amount           Decimal   @db.Decimal(15, 2)
+  dueDate          DateTime  @map("due_date")
+  status           String    @default("OPEN") @db.VarChar(30)
+  settledAt        DateTime? @map("settled_at")
+  settlementMethod String?   @map("settlement_method") @db.VarChar(60)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id])
+  boleto  Boleto? @relation(fields: [boletoId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, status])
+  @@index([companyId, dueDate])
+  @@index([boletoId])
+  @@index([nfeDocumentId])
+  @@map("receivables")
+}
+
+model WebhookLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String?  @map("company_id") @db.Uuid
+  provider       String   @default("boleto_gateway") @db.VarChar(60)
+  eventId        String   @unique @map("event_id") @db.VarChar(160)
+  eventType      String   @map("event_type") @db.VarChar(80)
+  boletoId       String?  @map("boleto_id") @db.Uuid
+  payload        Json
+  signatureValid Boolean  @default(true) @map("signature_valid")
+  status         String   @default("PROCESSED") @db.VarChar(30)
+  errorMessage   String?  @map("error_message") @db.Text
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  company Company? @relation(fields: [companyId], references: [id])
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([boletoId])
+  @@index([eventType])
+  @@map("webhook_logs")
 }

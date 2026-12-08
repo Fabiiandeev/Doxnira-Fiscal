@@ -1,10 +1,11 @@
 "use client";
 
-import { type LucideIcon, AlertTriangle, ArrowLeft, ArrowRight, Ban, Calendar, Check, CheckCircle2, ChevronDown, CircleDollarSign, Clock, Copy, Download, Edit2, Eye, ExternalLink, FileDown, FileText, Grid2X2, Info, ListChecks, MoreHorizontal, Package, Plus, Printer, RefreshCw, Save, Search, Send, ShieldCheck, Trash2, Truck } from "lucide-react";
+import { type LucideIcon, AlertTriangle, ArrowLeft, ArrowRight, Ban, Calendar, Check, CheckCircle2, ChevronDown, CircleDollarSign, Clock, Copy, Download, Edit2, Eye, ExternalLink, FileDown, FileText, Grid2X2, Info, ListChecks, MoreHorizontal, Package, Plus, Printer, QrCode, RefreshCw, Save, Search, Send, ShieldCheck, Trash2, Truck } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { notify } from "@/components/toast-viewport";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { cn } from "@/lib/utils";
@@ -33,6 +34,13 @@ import {
   type NfeDanfeArtifact,
 } from "@/lib/services/nfe-service";
 import { listTransportadoras } from "@/lib/services/transportadora-service";
+import {
+  issueBoletos,
+  listBoletos,
+  openBoletoPdf,
+  resendBoleto,
+  type BoletoRecord,
+} from "@/lib/services/nfe-boleto-service";
 
 type StepId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
@@ -1467,7 +1475,17 @@ export function EmitirNotaView({
         )}
         {step === 3 && note && <TotaisPage note={note} goBack={goBack} goNext={goNext} onRecalculate={handleRecalculateTotals} recalculating={saving} />}
         {step === 4 && note && <TransportePage note={note} goBack={goBack} goNext={goNext} onSearchTransportadora={handleSearchTransportadora} onClearTransport={handleClearTransport} />}
-        {step === 5 && note && <CobrancaPage note={note} saving={saving} onSaveBilling={handleSaveBilling} goBack={goBack} goNext={goNext} />}
+        {step === 5 && note && (
+          <CobrancaPage
+            note={note}
+            saving={saving}
+            onSaveBilling={handleSaveBilling}
+            onTransmit={handleTransmit}
+            onReloadNote={reloadNote}
+            goBack={goBack}
+            goNext={goNext}
+          />
+        )}
         {step === 6 && <ObservacoesPage goBack={goBack} goNext={goNext} />}
         {step === 7 && note && (
           <ReviewPage
@@ -2455,12 +2473,16 @@ function CobrancaPage({
   note,
   saving,
   onSaveBilling,
+  onTransmit,
+  onReloadNote,
   goBack,
   goNext,
 }: {
   note: NfeDocumentDetail;
   saving: boolean;
   onSaveBilling: (payload: Record<string, unknown>) => Promise<void>;
+  onTransmit: () => Promise<unknown> | void;
+  onReloadNote: () => Promise<unknown>;
   goBack: () => void;
   goNext: () => void;
 }) {
@@ -2497,6 +2519,124 @@ function CobrancaPage({
   const [tpIntegra, setTpIntegra] = useState(note.billing?.tpIntegra || "");
   const [cardCnpj, setCardCnpj] = useState(note.billing?.cardCnpj || note.billing?.cartaoCnpj || "");
   const [cardAuthCode, setCardAuthCode] = useState(note.billing?.cardAuthCode || note.billing?.cartaoNumero || "");
+  const [boletoDueDate, setBoletoDueDate] = useState(() => {
+    const d = new Date(Date.now() + 7 * 86_400_000);
+    return d.toISOString().slice(0, 10);
+  });
+  const [boletoInstallments, setBoletoInstallments] = useState("1");
+  const [boletoInterestRate, setBoletoInterestRate] = useState("1");
+  const [boletoFineRate, setBoletoFineRate] = useState("2");
+  const [boletoClientEmail, setBoletoClientEmail] = useState("");
+  const [boletoInstructions, setBoletoInstructions] = useState("Pagável em qualquer banco até o vencimento.");
+  const [linkedBoletos, setLinkedBoletos] = useState<BoletoRecord[]>([]);
+  const [boletoBusy, setBoletoBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    listBoletos({ nfeDocumentId: note.id })
+      .then((res) => {
+        if (active) setLinkedBoletos(res.data || []);
+      })
+      .catch(() => {
+        // ignore if no boletos yet
+      });
+    return () => {
+      active = false;
+    };
+  }, [note.id]);
+
+  const isBoletoMethod = paymentMethod === "15";
+
+  async function saveBillingOnly() {
+    await onSaveBilling({
+      formaPagamento: isNoPayment ? "0" : paymentIndicator,
+      meioPagamento: paymentMethod,
+      valorPagamento: isNoPayment ? 0 : noteValue,
+      parcelas: isNoPayment ? 1 : isBoletoMethod ? Math.max(1, Number(boletoInstallments) || count) : count,
+      trocoAmount: trocoAmount !== "" ? parseMoneyInput(trocoAmount) : null,
+      tpIntegra: isElectronicPayment ? tpIntegra || null : null,
+      cardCnpj: isElectronicPayment ? onlyDigits(cardCnpj) || null : null,
+      cardAuthCode: isElectronicPayment ? cardAuthCode.trim() || null : null,
+    });
+  }
+
+  async function handleEmitNfeWithBoleto() {
+    setBoletoBusy(true);
+    try {
+      await saveBillingOnly();
+      const amountToBill = noteValue > 0 ? noteValue : Number(note.billing?.valorPagamento || 0);
+      if (amountToBill <= 0) {
+        notify({ title: "Valor da NF-e zerado", description: "Adicione itens antes de gerar o boleto.", tone: "error" });
+        return;
+      }
+      const issued = await issueBoletos({
+        nfeDocumentId: note.id,
+        nfeNumber: note.numero != null ? String(note.numero) : undefined,
+        clientId: note.destinatarioId || undefined,
+        clientName: note.destinatarioNome || "Destinatário NF-e",
+        clientDocument: note.destinatarioCnpj || note.destinatarioCpf || undefined,
+        clientEmail: boletoClientEmail.trim() || undefined,
+        amount: amountToBill,
+        dueDate: boletoDueDate,
+        installments: Math.min(Math.max(Number(boletoInstallments) || 1, 1), 12),
+        interestRate: boletoInterestRate ? Number(boletoInterestRate.replace(",", ".")) : null,
+        fineRate: boletoFineRate ? Number(boletoFineRate.replace(",", ".")) : null,
+        instructions: boletoInstructions.trim() || undefined,
+      });
+      setLinkedBoletos((prev) => [...issued.data, ...prev]);
+      notify({
+        title: "Boleto vinculado gerado",
+        description: `${issued.count} boleto(s) gerado(s) com código de barras, PIX e conta a receber.`,
+        tone: "success",
+      });
+      await onReloadNote();
+      await onTransmit();
+    } catch (err) {
+      notify({
+        title: "Erro ao emitir NF-e + Boleto",
+        description: err instanceof Error ? err.message : "Falha inesperada.",
+        tone: "error",
+      });
+    } finally {
+      setBoletoBusy(false);
+    }
+  }
+
+  async function handleEmitOnlyNfe() {
+    setBoletoBusy(true);
+    try {
+      await saveBillingOnly();
+      await onTransmit();
+    } finally {
+      setBoletoBusy(false);
+    }
+  }
+
+  async function copyBoletoField(value: string | null | undefined, label: string) {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      notify({ title: `${label} copiado`, tone: "success" });
+    } catch {
+      notify({ title: "Não foi possível copiar", tone: "error" });
+    }
+  }
+
+  async function handleResendLinkedBoleto(boleto: BoletoRecord) {
+    setBoletoBusy(true);
+    try {
+      const res = await resendBoleto(boleto.id, {
+        email: boletoClientEmail.trim() || boleto.clientEmail || undefined,
+        channel: "email",
+      });
+      setLinkedBoletos((prev) => prev.map((b) => (b.id === boleto.id ? res.data : b)));
+      notify({ title: "Boleto reenviado", description: "Evento de reenvio registrado na linha do tempo.", tone: "success" });
+    } catch (err) {
+      notify({ title: "Falha ao reenviar", description: err instanceof Error ? err.message : "Erro", tone: "error" });
+    } finally {
+      setBoletoBusy(false);
+    }
+  }
   const noteValue = Number(note.totals?.valorTotal || 0);
   const discountValue = Number(note.totals?.desconto || 0);
   const additionValue = 0;
@@ -2582,6 +2722,181 @@ function CobrancaPage({
             )}
             <div className="mt-4 flex items-center justify-between border-t border-[#e5eaf1] pt-4 text-[12px]"><span className="text-[#64748b]">Total informado no pagamento</span><span className="text-[18px] font-extrabold text-[#166a00]">{formatCurrency(noteValue)}</span></div>
           </div>}
+
+          {isBoletoMethod && (
+            <div className="mt-4 rounded-lg border border-[#b7dfab] bg-[#f7fcf5] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[14px] font-extrabold text-[#166a00]">Configuração do Boleto Bancário (NF-e + Boleto)</h3>
+                  <p className="text-[11px] text-[#475569]">
+                    Gera código de barras FEBRABAN, PIX copia e cola, PDF e conta a receber automaticamente.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 grid gap-3 md:grid-cols-4">
+                <Field label="1º Vencimento" required>
+                  <input
+                    type="date"
+                    value={boletoDueDate}
+                    onChange={(e) => setBoletoDueDate(e.target.value)}
+                    className="h-9 w-full rounded border border-[#cfd8e3] bg-white px-2.5 text-[12px] outline-none"
+                  />
+                </Field>
+                <Field label="Parcelamento">
+                  <SelectControl
+                    value={boletoInstallments}
+                    options={[
+                      { value: "1", label: "1x (à vista / parcela única)" },
+                      { value: "2", label: "2x (30/60 dias)" },
+                      { value: "3", label: "3x (30/60/90 dias)" },
+                      { value: "4", label: "4x" },
+                      { value: "6", label: "6x" },
+                      { value: "12", label: "12x" },
+                    ]}
+                    onChange={(val) => {
+                      setBoletoInstallments(val);
+                      setInstallmentCount(val);
+                      if (Number(val) > 1) setPaymentIndicator("1");
+                    }}
+                  />
+                </Field>
+                <Field label="Juros (% a.m.)">
+                  <Control value={boletoInterestRate} onChange={setBoletoInterestRate} placeholder="1.0" />
+                </Field>
+                <Field label="Multa (%)">
+                  <Control value={boletoFineRate} onChange={setBoletoFineRate} placeholder="2.0" />
+                </Field>
+              </div>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                <Field label="E-mail do cliente (envio automático do boleto)">
+                  <Control
+                    value={boletoClientEmail}
+                    onChange={setBoletoClientEmail}
+                    placeholder="financeiro@cliente.com.br"
+                  />
+                </Field>
+                <Field label="Instruções do boleto">
+                  <Control value={boletoInstructions} onChange={setBoletoInstructions} />
+                </Field>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#d8ecd1] pt-3">
+                <button
+                  type="button"
+                  disabled={boletoBusy || saving}
+                  onClick={() => void handleEmitNfeWithBoleto()}
+                  className="inline-flex h-10 items-center gap-2 rounded-md bg-[#166a00] px-4 text-[12px] font-extrabold text-white transition hover:bg-[#125500] disabled:opacity-60"
+                >
+                  <Send className="h-4 w-4" />
+                  {boletoBusy ? "Processando..." : "Emitir NF-e + Gerar Boleto"}
+                </button>
+                <button
+                  type="button"
+                  disabled={boletoBusy || saving}
+                  onClick={() => void handleEmitOnlyNfe()}
+                  className="inline-flex h-10 items-center gap-2 rounded-md border border-[#cfd8e3] bg-white px-4 text-[12px] font-bold text-[#1e293b] transition hover:bg-[#f8fafc] disabled:opacity-60"
+                >
+                  <FileText className="h-4 w-4" />
+                  Emitir só NF-e
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(linkedBoletos.length > 0 || note.boletoSummary) && (
+            <div className="mt-4 rounded-lg border border-[#cbd5e1] bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[14px] font-extrabold text-[#0f172a]">Boleto Vinculado</h3>
+                  <p className="text-[11px] text-[#64748b]">
+                    {linkedBoletos.length > 0
+                      ? `${linkedBoletos.length} boleto(s) vinculado(s) a esta NF-e`
+                      : `Status: ${note.boletoSummary?.status} · ${note.boletoSummary?.count} parcela(s)`}
+                  </p>
+                </div>
+                <Link
+                  href="/boletos"
+                  className="text-[11px] font-bold text-[#166a00] hover:underline"
+                >
+                  Abrir tela de Boletos →
+                </Link>
+              </div>
+              <div className="mt-3 space-y-2">
+                {(linkedBoletos.length > 0
+                  ? linkedBoletos
+                  : note.boletoSummary
+                    ? [
+                        {
+                          id: note.boletoSummary.id,
+                          status: note.boletoSummary.status,
+                          amount: note.boletoSummary.totalAmount,
+                          dueDate: note.boletoSummary.dueDate,
+                          digitableLine: note.boletoSummary.digitableLine,
+                          pixCopyPaste: note.boletoSummary.pixCopyPaste,
+                          installmentNumber: 1,
+                          totalInstallments: note.boletoSummary.count,
+                        } as BoletoRecord,
+                      ]
+                    : []
+                ).map((b) => (
+                  <div key={b.id} className="rounded-md border border-[#e2e8f0] bg-[#f8fafc] p-3 text-[12px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-extrabold text-[#0f172a]">
+                          Parcela {b.installmentNumber}/{b.totalInstallments} · {formatCurrency(b.amount)}
+                        </span>
+                        <span className="ml-2 text-[#475569]">
+                          Venc: {formatDateDisplay(b.dueDate)}
+                        </span>
+                      </div>
+                      <span className="rounded-full bg-[#e2f5dc] px-2.5 py-0.5 text-[10px] font-extrabold text-[#166a00]">
+                        {b.status}
+                      </span>
+                    </div>
+                    {b.digitableLine && (
+                      <p className="mt-2 break-all rounded bg-white px-2 py-1 font-mono text-[11px] text-[#334155]">
+                        {b.digitableLine}
+                      </p>
+                    )}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void copyBoletoField(b.digitableLine, "Linha digitável")}
+                        className="inline-flex h-8 items-center gap-1 rounded border border-[#cfd8e3] bg-white px-2.5 text-[11px] font-bold hover:bg-[#f1f5f9]"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        Copiar código
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void copyBoletoField(b.pixCopyPaste, "PIX copia e cola")}
+                        className="inline-flex h-8 items-center gap-1 rounded border border-[#cfd8e3] bg-white px-2.5 text-[11px] font-bold hover:bg-[#f1f5f9]"
+                      >
+                        <QrCode className="h-3.5 w-3.5" />
+                        Copiar PIX
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void openBoletoPdf(b.id)}
+                        className="inline-flex h-8 items-center gap-1 rounded border border-[#cfd8e3] bg-white px-2.5 text-[11px] font-bold hover:bg-[#f1f5f9]"
+                      >
+                        <FileDown className="h-3.5 w-3.5" />
+                        PDF
+                      </button>
+                      <button
+                        type="button"
+                        disabled={boletoBusy}
+                        onClick={() => void handleResendLinkedBoleto(b)}
+                        className="inline-flex h-8 items-center gap-1 rounded border border-[#cfd8e3] bg-white px-2.5 text-[11px] font-bold hover:bg-[#f1f5f9]"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        Reenviar
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {!isNoPayment && isInstallment && <div className="mt-4 overflow-hidden rounded-lg border border-[#dfe5ee]">
             <div className="flex items-center justify-between px-3 py-3">
