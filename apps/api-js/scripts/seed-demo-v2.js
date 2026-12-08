@@ -544,6 +544,26 @@ async function main() {
     },
   });
 
+  await prisma.accountantUserCompanyAccess.upsert({
+    where: {
+      membershipId_companyId: {
+        membershipId: accountantMembership.id,
+        companyId: company.id,
+      },
+    },
+    update: {
+      accessLevel: "FULL",
+      permissions: allSevenPermissions,
+      revokedAt: null,
+    },
+    create: {
+      membershipId: accountantMembership.id,
+      companyId: company.id,
+      accessLevel: "FULL",
+      permissions: allSevenPermissions,
+    },
+  });
+
   // 6. 3 Boletos de exemplo (ENVIADO, VENCIDO, LIQUIDADO)
   // 6.1 Boleto ENVIADO
   const boletoEnviado = await ensureBoletoWithDetails({
