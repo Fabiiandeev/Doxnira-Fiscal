@@ -470,6 +470,7 @@ enum CompanyLinkStatus {
   ACTIVE
   INACTIVE
   PENDING
+  REVOKED
 }
 
 enum AccessLevel {
@@ -512,6 +513,10 @@ model User {
   mdfeEvents                    MdfeEvent[]                      @relation("MdfeEventUser")
   mdfeAuditLogs                 MdfeAuditLog[]                   @relation("MdfeAuditUser")
   subscriptionHistories         SubscriptionHistory[]            @relation("SubscriptionHistoryActor")
+  accountantInvitationsCreated  AccountantInvitation[]           @relation("AccountantInvitationCreator")
+  accountantChecklistsUpdated   AccountantMonthlyChecklist[]     @relation("AccountantChecklistUpdater")
+  accountantMessagesSent        AccountantMessage[]              @relation("AccountantMessageSender")
+  accountantDownloadLogs        AccountantDownloadLog[]          @relation("AccountantDownloadUser")
 
   @@map("users")
 }
@@ -625,6 +630,10 @@ model Company {
   boletoEvents              BoletoEvent[]
   receivables               Receivable[]
   webhookLogs               WebhookLog[]
+  accountantInvitations     AccountantInvitation[]
+  accountantChecklists      AccountantMonthlyChecklist[]
+  accountantMessages        AccountantMessage[]
+  accountantDownloadLogs    AccountantDownloadLog[]
 
   @@index([ownerId])
   @@map("companies")
@@ -2902,14 +2911,16 @@ model DfeSyncLog {
 }
 
 model AccountantOffice {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String   @db.VarChar(255)
-  cnpj      String   @unique @db.VarChar(14)
-  address   String?  @db.VarChar(500)
-  phone     String?  @db.VarChar(40)
-  email     String?  @db.VarChar(180)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String   @db.VarChar(255)
+  cnpj            String   @unique @db.VarChar(14)
+  crc             String?  @db.VarChar(40)
+  responsibleName String?  @map("responsible_name") @db.VarChar(180)
+  address         String?  @db.VarChar(500)
+  phone           String?  @db.VarChar(40)
+  email           String?  @db.VarChar(180)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
   members          AccountantMembership[]
   linkedCompanies  AccountantCompanyLink[]
@@ -2918,6 +2929,9 @@ model AccountantOffice {
   documentTags     AccountantDocumentTag[]
   documentRequests AccountantDocumentRequest[]
   requestEvents    AccountantDocumentRequestEvent[]
+  invitations      AccountantInvitation[]
+  messages         AccountantMessage[]
+  downloadLogs     AccountantDownloadLog[]
 
   @@map("accountant_offices")
 }
@@ -2943,14 +2957,16 @@ model AccountantMembership {
 }
 
 model AccountantCompanyLink {
-  id        String            @id @default(uuid()) @db.Uuid
-  officeId  String            @map("office_id") @db.Uuid
-  companyId String            @map("company_id") @db.Uuid
-  status    CompanyLinkStatus @default(ACTIVE)
-  linkedAt  DateTime          @default(now()) @map("linked_at")
-  expiresAt DateTime?         @map("expires_at")
-  createdAt DateTime          @default(now()) @map("created_at")
-  updatedAt DateTime          @updatedAt @map("updated_at")
+  id          String            @id @default(uuid()) @db.Uuid
+  officeId    String            @map("office_id") @db.Uuid
+  companyId   String            @map("company_id") @db.Uuid
+  status      CompanyLinkStatus @default(ACTIVE)
+  permissions Json              @default("{}")
+  linkedAt    DateTime          @default(now()) @map("linked_at")
+  expiresAt   DateTime?         @map("expires_at")
+  revokedAt   DateTime?         @map("revoked_at")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
 
   office  AccountantOffice @relation(fields: [officeId], references: [id])
   company Company          @relation(fields: [companyId], references: [id])
@@ -3288,4 +3304,88 @@ model WebhookLog {
   @@index([boletoId])
   @@index([eventType])
   @@map("webhook_logs")
+}
+
+model AccountantInvitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  officeId    String?   @map("office_id") @db.Uuid
+  officeName  String    @map("office_name") @db.VarChar(255)
+  officeCnpj  String    @map("office_cnpj") @db.VarChar(14)
+  email       String    @db.VarChar(180)
+  token       String    @unique @db.VarChar(120)
+  permissions Json      @default("{}")
+  status      String    @default("PENDING") @db.VarChar(20)
+  acceptedAt  DateTime? @map("accepted_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  company   Company           @relation(fields: [companyId], references: [id])
+  office    AccountantOffice? @relation(fields: [officeId], references: [id])
+  createdBy User?             @relation("AccountantInvitationCreator", fields: [createdById], references: [id])
+
+  @@index([companyId, status])
+  @@index([officeCnpj])
+  @@map("accountant_invitations")
+}
+
+model AccountantMonthlyChecklist {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  periodYear    Int      @map("period_year")
+  periodMonth   Int      @map("period_month")
+  spedGenerated Boolean  @default(false) @map("sped_generated")
+  dasChecked    Boolean  @default(false) @map("das_checked")
+  payrollSent   Boolean  @default(false) @map("payroll_sent")
+  docsReceived  Boolean  @default(false) @map("docs_received")
+  monthClosed   Boolean  @default(false) @map("month_closed")
+  updatedById   String?  @map("updated_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  company   Company @relation(fields: [companyId], references: [id])
+  updatedBy User?   @relation("AccountantChecklistUpdater", fields: [updatedById], references: [id])
+
+  @@unique([companyId, periodYear, periodMonth])
+  @@index([companyId, periodYear, periodMonth])
+  @@map("accountant_monthly_checklists")
+}
+
+model AccountantMessage {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  officeId     String   @map("office_id") @db.Uuid
+  senderUserId String   @map("sender_user_id") @db.Uuid
+  senderRole   String   @map("sender_role") @db.VarChar(20)
+  body         String   @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  company Company          @relation(fields: [companyId], references: [id])
+  office  AccountantOffice @relation(fields: [officeId], references: [id])
+  sender  User             @relation("AccountantMessageSender", fields: [senderUserId], references: [id])
+
+  @@index([companyId, officeId, createdAt(sort: Asc)])
+  @@map("accountant_messages")
+}
+
+model AccountantDownloadLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  officeId     String   @map("office_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  userName     String   @map("user_name") @db.VarChar(180)
+  resourceType String   @map("resource_type") @db.VarChar(60)
+  fileName     String   @map("file_name") @db.VarChar(255)
+  ipAddress    String?  @map("ip_address") @db.VarChar(64)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  company Company          @relation(fields: [companyId], references: [id])
+  office  AccountantOffice @relation(fields: [officeId], references: [id])
+  user    User             @relation("AccountantDownloadUser", fields: [userId], references: [id])
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([officeId, createdAt(sort: Desc)])
+  @@map("accountant_download_logs")
 }
