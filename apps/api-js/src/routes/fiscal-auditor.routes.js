@@ -5,10 +5,19 @@ import {
   healSefazRejectionWithAuditor,
   prevalidateXmlWithAuditor,
 } from "../services/fiscal-auditor-bridge.service.js";
+import {
+  askFiscalAiForCompany,
+  createFiscalRule,
+  deleteFiscalRule,
+  executeRadarAlertAction,
+  getFiscalAiOverview,
+  listFiscalRules,
+} from "../services/fiscal-ai-intelligence.service.js";
 import { AppError } from "../utils/app-error.js";
 import { asyncHandler, sendSuccess } from "../utils/response.js";
 
 export const fiscalAuditorRouter = Router();
+export const fiscalAiCompanyRouter = Router({ mergeParams: true });
 
 fiscalAuditorRouter.post(
   "/pre-validate-xml",
@@ -46,5 +55,64 @@ fiscalAuditorRouter.post(
       autoFix: autoFix !== false,
     });
     sendSuccess(response, { data: bridge.ok ? bridge.result : bridge });
+  }),
+);
+
+fiscalAiCompanyRouter.get(
+  "/overview",
+  asyncHandler(async (request, response) => {
+    const { companyId } = request.params;
+    const overview = await getFiscalAiOverview(companyId);
+    sendSuccess(response, { data: overview });
+  }),
+);
+
+fiscalAiCompanyRouter.post(
+  "/ask",
+  asyncHandler(async (request, response) => {
+    const { companyId } = request.params;
+    const { question } = request.body || {};
+    if (typeof question !== "string" || !question.trim()) {
+      throw new AppError("Campo 'question' é obrigatório.", "FISCAL_AI_QUESTION_REQUIRED", 400);
+    }
+    const result = await askFiscalAiForCompany(companyId, question.trim());
+    sendSuccess(response, { data: result });
+  }),
+);
+
+fiscalAiCompanyRouter.post(
+  "/radar/:alertId/action",
+  asyncHandler(async (request, response) => {
+    const { companyId, alertId } = request.params;
+    const { action } = request.body || {};
+    const result = await executeRadarAlertAction(companyId, alertId, action || "RESOLVE");
+    sendSuccess(response, { data: result });
+  }),
+);
+
+fiscalAiCompanyRouter.get(
+  "/rules",
+  asyncHandler(async (request, response) => {
+    const { companyId } = request.params;
+    const rules = await listFiscalRules(companyId);
+    sendSuccess(response, { data: rules });
+  }),
+);
+
+fiscalAiCompanyRouter.post(
+  "/rules",
+  asyncHandler(async (request, response) => {
+    const { companyId } = request.params;
+    const created = await createFiscalRule(companyId, request.body || {});
+    sendSuccess(response, { data: created }, 201);
+  }),
+);
+
+fiscalAiCompanyRouter.delete(
+  "/rules/:ruleId",
+  asyncHandler(async (request, response) => {
+    const { companyId, ruleId } = request.params;
+    const deleted = await deleteFiscalRule(companyId, ruleId);
+    sendSuccess(response, { data: deleted });
   }),
 );

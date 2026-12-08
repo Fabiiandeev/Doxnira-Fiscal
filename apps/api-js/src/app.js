@@ -44,7 +44,7 @@ import { nfeRouter } from "./modules/nfe/nfe.routes.js";
 import { cteEntryRouter, nfeEntryRouter } from "./modules/nfe-entry/nfe-entry.routes.js";
 import { subscriptionRouter, internalSubscriptionRouter } from "./modules/subscription/subscription.routes.js";
 import { marketingRouter } from "./modules/marketing/marketing.routes.js";
-import { fiscalAuditorRouter } from "./routes/fiscal-auditor.routes.js";
+import { fiscalAiCompanyRouter, fiscalAuditorRouter } from "./routes/fiscal-auditor.routes.js";
 
 export const app = express();
 const allowedOrigins = env.CORS_ORIGIN.split(",").map((origin) => origin.trim());
@@ -97,6 +97,7 @@ companyApiRouter.use("/:companyId/nfe", nfeRouter);
 companyApiRouter.use("/:companyId/nfe-entry", nfeEntryRouter);
 companyApiRouter.use("/:companyId/cte-entry", cteEntryRouter);
 companyApiRouter.use("/:companyId/mdfe", mdfeRouter);
+companyApiRouter.use("/:companyId/fiscal-ai", fiscalAiCompanyRouter);
 companyApiRouter.use("/:companyId", companyDocumentRequestsRouter);
 app.use("/api/subscription", requireAuth, requireSubscriptionCompanyContext, subscriptionRouter);
 app.use("/api/internal/subscriptions", requireAuth, internalSubscriptionRouter);

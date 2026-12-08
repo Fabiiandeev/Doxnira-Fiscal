@@ -105,6 +105,7 @@ export interface FiscalAiAction {
   action: "apply_all" | "apply_selected" | "send_to_accountant" | "view_details" | "ignore";
   count: number;
   type: CorrectionType;
+  href?: string;
 }
 
 export interface FiscalScoreData {

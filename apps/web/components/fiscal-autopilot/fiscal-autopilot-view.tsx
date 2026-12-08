@@ -50,10 +50,10 @@ type FilterState = {
 };
 
 const TYPE_LABELS: Record<CorrectionType, string> = {
-  AUTO_SAFE: "Correcao automatica segura",
-  AUTO_CONFIRM: "Precisa confirmacao",
-  MANUAL_GUIDED: "Correcao guiada",
-  ACCOUNTANT_REVIEW: "Revisao do contador",
+  AUTO_SAFE: "Correção automática segura",
+  AUTO_CONFIRM: "Precisa confirmação",
+  MANUAL_GUIDED: "Correção guiada",
+  ACCOUNTANT_REVIEW: "Revisão do contador",
   RETRY_ONLY: "Somente reprocessar",
 };
 
@@ -131,7 +131,12 @@ export function FiscalAutopilotView() {
     if (filters.riskLevel) result = result.filter(i => i.riskLevel === filters.riskLevel);
     if (filters.search) {
       const s = filters.search.toLowerCase();
-      result = result.filter(i => i.title.toLowerCase().includes(s) || i.description.toLowerCase().includes(s) || i.code.toLowerCase().includes(s));
+      result = result.filter(
+        (i) =>
+          i.title.toLowerCase().includes(s) ||
+          i.description.toLowerCase().includes(s) ||
+          (i.code ?? "").toLowerCase().includes(s),
+      );
     }
     return result.sort((a, b) => (RISK_ORDER[a.riskLevel] ?? 99) - (RISK_ORDER[b.riskLevel] ?? 99));
   }, [issues, filters]);
@@ -160,12 +165,12 @@ export function FiscalAutopilotView() {
       return issue?.type === "AUTO_SAFE";
     });
     if (autoSafeIds.length === 0) {
-      notify({ title: "Nenhum item elegivel", description: "Selecione itens do tipo Correcao automatica segura", tone: "error" });
+      notify({ title: "Nenhum item elegível", description: "Selecione itens do tipo Correção automática segura", tone: "error" });
       return;
     }
     setActionLoading("autofix");
     const result = await applyAutoFix(autoSafeIds);
-    notify({ title: `${result.success} correcoes aplicadas`, description: result.failed > 0 ? `${result.failed} falharam` : "Todas com sucesso", tone: result.failed > 0 ? "error" : "success" });
+    notify({ title: `${result.success} correções aplicadas`, description: result.failed > 0 ? `${result.failed} falharam` : "Todas com sucesso", tone: result.failed > 0 ? "error" : "success" });
     setSelectedIssues(new Set());
     await loadData();
     setActionLoading(null);
@@ -177,12 +182,12 @@ export function FiscalAutopilotView() {
       return issue?.type === "AUTO_CONFIRM";
     });
     if (confirmIds.length === 0) {
-      notify({ title: "Nenhum item elegivel", description: "Selecione itens do tipo Precisa confirmacao", tone: "error" });
+      notify({ title: "Nenhum item elegível", description: "Selecione itens do tipo Precisa confirmação", tone: "error" });
       return;
     }
     setActionLoading("confirm");
     const result = await applyConfirmation(confirmIds);
-    notify({ title: `${result.success} confirmacoes aplicadas`, description: result.failed > 0 ? `${result.failed} falharam` : "Todas com sucesso", tone: result.failed > 0 ? "error" : "success" });
+    notify({ title: `${result.success} confirmações aplicadas`, description: result.failed > 0 ? `${result.failed} falharam` : "Todas com sucesso", tone: result.failed > 0 ? "error" : "success" });
     setSelectedIssues(new Set());
     await loadData();
     setActionLoading(null);
@@ -194,7 +199,7 @@ export function FiscalAutopilotView() {
       return issue?.type === "ACCOUNTANT_REVIEW";
     });
     if (accountantIds.length === 0) {
-      notify({ title: "Nenhum item elegivel", description: "Selecione itens do tipo Revisao do contador", tone: "error" });
+      notify({ title: "Nenhum item elegível", description: "Selecione itens do tipo Revisão do contador", tone: "error" });
       return;
     }
     setActionLoading("accountant");
@@ -209,7 +214,7 @@ export function FiscalAutopilotView() {
     setActionLoading("revalidate");
     const newSummary = await revalidateAll();
     setSummary(newSummary);
-    notify({ title: "Revalidacao concluida", tone: "success" });
+    notify({ title: "Revalidação concluída", tone: "success" });
     await loadData();
     setActionLoading(null);
   };
@@ -225,9 +230,9 @@ export function FiscalAutopilotView() {
         <div className="flex items-start justify-between">
           <div>
             <p className="text-sm font-medium text-lime-700">Fiscal Autopilot</p>
-            <h1 className="mt-2 text-3xl font-bold text-ink">Centro de Operacoes Fiscal</h1>
+            <h1 className="mt-2 text-3xl font-bold text-ink">Centro de Operações Fiscal</h1>
             <p className="mt-2 max-w-3xl text-sm text-subtle">
-              Analise cadastros, notas, XMLs, estoque, impostos e pendencias. Corrija automaticamente o que for seguro, confirme sugestoes ou encaminhe ao contador.
+              Analise cadastros, notas, XMLs, estoque, impostos e pendências. Corrija automaticamente o que for seguro, confirme sugestões ou encaminhe ao contador.
             </p>
           </div>
           <div className="flex gap-2">
@@ -248,7 +253,7 @@ export function FiscalAutopilotView() {
           {summary.needsConfirmationCount > 0 && (
             <Button variant="default" onClick={handleConfirm} disabled={actionLoading === "confirm" || selectedIssues.size === 0}>
               <ShieldCheck className="h-4 w-4" />
-              Confirmar sugestoes ({summary.needsConfirmationCount})
+              Confirmar sugestões ({summary.needsConfirmationCount})
             </Button>
           )}
           {summary.needsAccountantCount > 0 && (
@@ -265,7 +270,7 @@ export function FiscalAutopilotView() {
           <div className="flex items-center gap-3">
             <AlertTriangle className="h-8 w-8 text-red-500" />
             <div>
-              <p className="text-xs text-subtle">Pendencias criticas</p>
+              <p className="text-xs text-subtle">Pendências críticas</p>
               <p className="text-2xl font-extrabold text-ink">{criticalCount}</p>
             </div>
           </div>
@@ -292,7 +297,7 @@ export function FiscalAutopilotView() {
           <div className="flex items-center gap-3">
             <CheckCircle2 className="h-8 w-8 text-lime-600" />
             <div>
-              <p className="text-xs text-subtle">Correcoes aplicadas</p>
+              <p className="text-xs text-subtle">Correções aplicadas</p>
               <p className="text-2xl font-extrabold text-ink">{summary.correctionsApplied}</p>
             </div>
           </div>
@@ -305,7 +310,7 @@ export function FiscalAutopilotView() {
           <p className="text-xl font-extrabold text-lime-600">{summary.autoSafeCount}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs text-subtle">Precisa confirmacao</p>
+          <p className="text-xs text-subtle">Precisa confirmação</p>
           <p className="text-xl font-extrabold text-blue-600">{summary.needsConfirmationCount}</p>
         </Card>
         <Card className="p-4">
@@ -322,7 +327,7 @@ export function FiscalAutopilotView() {
         <TabsList>
           <TabsTrigger value="issues">Problemas ({filteredIssues.length})</TabsTrigger>
           <TabsTrigger value="categories">Categorias ({categories.length})</TabsTrigger>
-          <TabsTrigger value="corrections">Correcoes recentes ({recentCorrections.length})</TabsTrigger>
+          <TabsTrigger value="corrections">Correções recentes ({recentCorrections.length})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="issues">
@@ -379,9 +384,9 @@ export function FiscalAutopilotView() {
                     onChange={e => setFilters(f => ({ ...f, riskLevel: e.target.value }))}
                   >
                     <option value="">Todas</option>
-                    <option value="CRITICAL">Critico</option>
+                    <option value="CRITICAL">Crítico</option>
                     <option value="HIGH">Alto</option>
-                    <option value="MEDIUM">Medio</option>
+                    <option value="MEDIUM">Médio</option>
                     <option value="LOW">Baixo</option>
                   </select>
                 </div>
@@ -390,7 +395,7 @@ export function FiscalAutopilotView() {
                   <Input
                     value={filters.search}
                     onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
-                    placeholder="Titulo, codigo ou descricao..."
+                    placeholder="Título, código ou descrição..."
                   />
                 </div>
               </div>
@@ -459,7 +464,7 @@ export function FiscalAutopilotView() {
             {recentCorrections.length === 0 ? (
               <div className="py-8 text-center text-subtle">
                 <Clock className="h-8 w-8 mx-auto mb-2" />
-                <p className="text-sm">Nenhuma correcao registrada ainda</p>
+                <p className="text-sm">Nenhuma correção registrada ainda</p>
               </div>
             ) : (
               <div className="space-y-2">
@@ -506,8 +511,8 @@ function IssueRow({ issue, selected, onToggle }: { issue: FiscalIssue; selected:
         </div>
         <p className="text-xs text-subtle truncate">{issue.description}</p>
         <div className="flex items-center gap-4 mt-1 text-xs text-subtle">
-          <span>Codigo: {issue.code}</span>
-          {issue.confidence != null && <span>Confianca: {Math.round(issue.confidence * 100)}%</span>}
+          <span>Código: {issue.code}</span>
+          {issue.confidence != null && <span>Confiança: {Math.round(issue.confidence * 100)}%</span>}
           {issue.financialImpact > 0 && <span className="text-red-500 font-medium">Impacto: {formatCurrency(issue.financialImpact)}</span>}
           {issue.ruleReference && <span>Regra: {issue.ruleReference}</span>}
         </div>
