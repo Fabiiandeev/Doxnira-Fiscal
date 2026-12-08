@@ -1,0 +1,180 @@
+import { Router } from "express";
+
+import { asyncHandler, sendSuccess } from "../../utils/response.js";
+import { writeAudit } from "../audit/audit.service.js";
+import {
+  cancelBoleto,
+  getBoletoDetail,
+  issueBoletos,
+  listBoletos,
+  listReceivables,
+  listWebhookLogs,
+  manualSettleBoleto,
+  processBoletoWebhook,
+  renderBoletoHtml,
+  resendBoleto,
+  simulateBoletoWebhook,
+} from "./boleto.service.js";
+
+export const boletosRouter = Router({ mergeParams: true });
+export const receivablesRouter = Router({ mergeParams: true });
+export const boletoWebhookRouter = Router();
+
+boletosRouter.get(
+  "/",
+  asyncHandler(async (request, response) => {
+    const result = await listBoletos(request.company.id, request.query);
+    sendSuccess(response, result);
+  }),
+);
+
+boletosRouter.post(
+  "/",
+  asyncHandler(async (request, response) => {
+    const result = await issueBoletos(request.company.id, request.body || {}, request.user);
+    await writeAudit({
+      request,
+      action: "boleto.issued",
+      companyId: request.company.id,
+      entityType: "Boleto",
+      entityId: result.boleto?.id,
+      metadata: {
+        count: result.count,
+        nfeDocumentId: request.body?.nfeDocumentId || null,
+      },
+    });
+    sendSuccess(response, result, 201);
+  }),
+);
+
+boletosRouter.get(
+  "/webhook-logs",
+  asyncHandler(async (request, response) => {
+    const result = await listWebhookLogs(request.company.id, request.query);
+    sendSuccess(response, result);
+  }),
+);
+
+boletosRouter.get(
+  "/:boletoId",
+  asyncHandler(async (request, response) => {
+    const detail = await getBoletoDetail(request.company.id, request.params.boletoId);
+    sendSuccess(response, { data: detail });
+  }),
+);
+
+boletosRouter.get(
+  "/:boletoId/pdf",
+  asyncHandler(async (request, response) => {
+    const boleto = await getBoletoDetail(request.company.id, request.params.boletoId);
+    const html = renderBoletoHtml(boleto, request.company);
+    const fileName = `boleto-${boleto.nfeNumber || boleto.id.slice(0, 8)}-p${boleto.installmentNumber}.html`;
+    if (String(request.query.format || "").toLowerCase() === "json") {
+      sendSuccess(response, {
+        data: {
+          html,
+          fileName,
+          mimeType: "text/html;charset=utf-8",
+          boletoId: boleto.id,
+        },
+      });
+      return;
+    }
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    response.setHeader("Content-Disposition", `inline; filename="${fileName}"`);
+    response.status(200).send(html);
+  }),
+);
+
+boletosRouter.post(
+  "/:boletoId/resend",
+  asyncHandler(async (request, response) => {
+    const updated = await resendBoleto(request.company.id, request.params.boletoId, request.body || {}, request.user);
+    await writeAudit({
+      request,
+      action: "boleto.resent",
+      companyId: request.company.id,
+      entityType: "Boleto",
+      entityId: updated.id,
+      metadata: { channel: updated.sentChannel, email: updated.clientEmail },
+    });
+    sendSuccess(response, { data: updated, message: "Boleto reenviado com sucesso." });
+  }),
+);
+
+boletosRouter.post(
+  "/:boletoId/cancel",
+  asyncHandler(async (request, response) => {
+    const updated = await cancelBoleto(request.company.id, request.params.boletoId, request.body || {}, request.user);
+    await writeAudit({
+      request,
+      action: "boleto.canceled",
+      companyId: request.company.id,
+      entityType: "Boleto",
+      entityId: updated.id,
+      metadata: { reason: updated.cancelReason, canceledBy: updated.canceledBy },
+    });
+    sendSuccess(response, { data: updated, message: "Boleto cancelado com sucesso." });
+  }),
+);
+
+boletosRouter.post(
+  "/:boletoId/manual-settle",
+  asyncHandler(async (request, response) => {
+    const updated = await manualSettleBoleto(request.company.id, request.params.boletoId, request.body || {}, request.user);
+    await writeAudit({
+      request,
+      action: "boleto.manual_settled",
+      companyId: request.company.id,
+      entityType: "Boleto",
+      entityId: updated.id,
+      metadata: {
+        paidAmount: updated.paidAmount,
+        settlementMethod: updated.settlementMethod,
+        reason: request.body?.reason || null,
+      },
+    });
+    sendSuccess(response, { data: updated, message: "Baixa manual registrada e conta a receber liquidada." });
+  }),
+);
+
+boletosRouter.post(
+  "/:boletoId/simulate-webhook",
+  asyncHandler(async (request, response) => {
+    const result = await simulateBoletoWebhook(
+      request.company.id,
+      request.params.boletoId,
+      request.body || {},
+      request.user,
+    );
+    await writeAudit({
+      request,
+      action: "boleto.webhook_simulated",
+      companyId: request.company.id,
+      entityType: "Boleto",
+      entityId: request.params.boletoId,
+      metadata: { eventId: result.eventId, eventType: result.eventType },
+    });
+    sendSuccess(response, result);
+  }),
+);
+
+receivablesRouter.get(
+  "/",
+  asyncHandler(async (request, response) => {
+    const result = await listReceivables(request.company.id, request.query);
+    sendSuccess(response, result);
+  }),
+);
+
+boletoWebhookRouter.post(
+  "/",
+  asyncHandler(async (request, response) => {
+    const result = await processBoletoWebhook({
+      payload: request.body || {},
+      headers: request.headers,
+      rawBody: typeof request.rawBody === "string" ? request.rawBody : JSON.stringify(request.body || {}),
+    });
+    response.status(200).json(result);
+  }),
+);

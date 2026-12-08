@@ -5,12 +5,14 @@ import {
   Activity,
   AlertTriangle,
   BarChart2,
+  Barcode,
   Bell,
   BookOpen,
   Brain,
   Building2,
   Calculator,
   CalendarDays,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   CircleDollarSign,
@@ -58,6 +60,7 @@ import { getBrowserLocalStorage } from "@/lib/browser-storage";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import type { AuthUser } from "@/lib/services/auth-service";
 import type { Company } from "@/lib/services/company-service";
+import { listAlerts, updateAlert } from "@/lib/services/alert-service";
 import { getSyncReadiness, requestSync } from "@/lib/services/sync-service";
 import { cn, maskCnpj } from "@/lib/utils";
 
@@ -128,6 +131,7 @@ const navGroups: NavGroup[] = [
     icon: FileText,
     items: [
       { label: "Emitir NF-e", href: "/emitir-nota", icon: FileOutput },
+      { label: "Boletos", href: "/boletos", icon: Barcode },
       { label: "NF-e Entrada", href: "/documents/incoming", icon: Truck },
       { label: "NFC-e", href: "/nfce", icon: CreditCard },
       { label: "NFS-e", href: "/nfse-national", icon: BookOpen },
@@ -178,6 +182,7 @@ const navGroups: NavGroup[] = [
       { label: "Compras", href: "/purchases", icon: ClipboardList },
       { label: "Vendas", href: "/sales", icon: ShoppingCart },
       { label: "Financeiro", href: "/finance", icon: CreditCard },
+      { label: "Boletos", href: "/boletos", icon: Barcode },
       { label: "Automação", href: "/automation", icon: Zap },
     ],
   },
@@ -251,6 +256,7 @@ export const BREADCRUMB_LABELS: Record<string, string> = {
   certificate: "Certificado",
   manifestations: "Manifestação",
   sync: "Sincronização",
+  boletos: "Boletos",
   edit: "Editar",
   new: "Novo",
 };
@@ -683,6 +689,66 @@ function Breadcrumbs() {
   );
 }
 
+function BoletoLiquidationBanner({ companyId }: { companyId?: string }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const alertsQuery = useQuery({
+    queryKey: ["boleto-liquidation-alerts", companyId],
+    queryFn: () => listAlerts(companyId!, "open"),
+    enabled: Boolean(companyId),
+    refetchInterval: 30_000,
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (alertId: string) => updateAlert(companyId!, alertId, "resolve"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["boleto-liquidation-alerts", companyId] });
+      queryClient.invalidateQueries({ queryKey: ["alerts"] });
+    },
+  });
+
+  const openBoletoAlerts = (alertsQuery.data?.data ?? []).filter(
+    (alert) => alert.type === "boleto_liquidado" && !alert.readAt && alert.status !== "resolved",
+  );
+
+  if (openBoletoAlerts.length === 0) return null;
+
+  const latest = openBoletoAlerts[0];
+
+  return (
+    <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-2.5 md:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 text-xs text-emerald-950">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-emerald-600 text-white">
+            <CheckCircle2 className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="font-extrabold">
+              {latest.title || "Boleto Liquidado!"}
+              {openBoletoAlerts.length > 1 ? ` (+${openBoletoAlerts.length - 1} alerta(s))` : ""}
+            </p>
+            <p className="text-[11px] font-medium text-emerald-900">{latest.message}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="lime" onClick={() => router.push("/boletos")}>
+            Ver boleto
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={markReadMutation.isPending}
+            onClick={() => markReadMutation.mutate(latest.id)}
+          >
+            Marcar como lido
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { isAuthenticated, signOut, user } = useAuth();
@@ -768,6 +834,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onLogout={signOut}
           />
           <Breadcrumbs />
+          <BoletoLiquidationBanner companyId={activeCompany?.id} />
           <main className="px-4 pb-10 pt-4 md:px-5">{children}</main>
         </div>
       </div>

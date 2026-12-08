@@ -45,6 +45,7 @@ import { cteEntryRouter, nfeEntryRouter } from "./modules/nfe-entry/nfe-entry.ro
 import { subscriptionRouter, internalSubscriptionRouter } from "./modules/subscription/subscription.routes.js";
 import { marketingRouter } from "./modules/marketing/marketing.routes.js";
 import { fiscalAiCompanyRouter, fiscalAuditorRouter } from "./routes/fiscal-auditor.routes.js";
+import { boletosRouter, boletoWebhookRouter, receivablesRouter } from "./modules/boletos/boleto.routes.js";
 
 export const app = express();
 const allowedOrigins = env.CORS_ORIGIN.split(",").map((origin) => origin.trim());
@@ -61,9 +62,15 @@ app.use(pinoHttp({ logger, genReqId: (request) => request.id, customProps: (requ
 app.use(helmet());
 app.use(compression());
 app.use(cors({ origin(origin, callback) { if (isAllowedOrigin(origin)) return callback(null, true); return callback(new Error("Origin not allowed by CORS.")); }, credentials: true }));
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({
+  limit: "32kb",
+  verify: (request, _response, buffer) => {
+    request.rawBody = buffer.toString("utf8");
+  },
+}));
 app.use(express.urlencoded({ extended: true, limit: "32kb" }));
 app.use("/api/health", healthRouter);
+app.use("/api/webhooks/boleto", boletoWebhookRouter);
 app.use("/api/public/marketing", marketingRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/preferences", preferencesRouter);
@@ -97,6 +104,8 @@ companyApiRouter.use("/:companyId/nfe", nfeRouter);
 companyApiRouter.use("/:companyId/nfe-entry", nfeEntryRouter);
 companyApiRouter.use("/:companyId/cte-entry", cteEntryRouter);
 companyApiRouter.use("/:companyId/mdfe", mdfeRouter);
+companyApiRouter.use("/:companyId/boletos", boletosRouter);
+companyApiRouter.use("/:companyId/receivables", receivablesRouter);
 companyApiRouter.use("/:companyId/fiscal-ai", fiscalAiCompanyRouter);
 companyApiRouter.use("/:companyId", companyDocumentRequestsRouter);
 app.use("/api/subscription", requireAuth, requireSubscriptionCompanyContext, subscriptionRouter);

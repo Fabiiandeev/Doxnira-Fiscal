@@ -33,6 +33,19 @@ export type NfeListItem = {
   selfHealed?: boolean;
   cfop?: string | null;
   operationNature?: string | null;
+  boletoSummary?: NfeBoletoSummary | null;
+};
+
+export type NfeBoletoSummary = {
+  id: string;
+  status: string;
+  count: number;
+  settledCount: number;
+  totalAmount: number;
+  dueDate: string;
+  digitableLine?: string | null;
+  pixCopyPaste?: string | null;
+  pdfUrl?: string | null;
 };
 
 export type NfeSummary = {
@@ -370,6 +383,7 @@ export type NfeDocumentDetail = {
   validationScore: number | null;
   xMotivo: string | null;
   updatedAt: string;
+  boletoSummary?: NfeBoletoSummary | null;
 };
 
 export type NfeDetailResponse = {

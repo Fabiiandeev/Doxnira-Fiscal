@@ -22,6 +22,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -78,6 +79,18 @@ const statusMeta: Record<NfeStatus, { label: string; variant: "neutral" | "warni
   CANCELADA: { label: "Cancelada", variant: "dark" },
   DENEGADA: { label: "Denegada", variant: "danger" },
   INUTILIZADA: { label: "Inutilizada", variant: "dark" },
+};
+
+const boletoStatusMeta: Record<string, { label: string; variant: "neutral" | "warning" | "danger" | "success" | "info" | "dark" | "lime" }> = {
+  AGUARDANDO_EMISSAO: { label: "Aguardando", variant: "neutral" },
+  EMITIDO: { label: "Emitido", variant: "info" },
+  ENVIADO: { label: "Enviado", variant: "info" },
+  VISUALIZADO: { label: "Visualizado", variant: "lime" },
+  VENCIDO: { label: "Vencido", variant: "danger" },
+  PAGO: { label: "Pago", variant: "warning" },
+  LIQUIDADO: { label: "Liquidado", variant: "success" },
+  CANCELADO: { label: "Cancelado", variant: "dark" },
+  FALHA_NA_EMISSAO: { label: "Falha", variant: "danger" },
 };
 
 const lockedStatuses = new Set<NfeStatus>(["AUTORIZADA", "CANCELADA", "DENEGADA", "INUTILIZADA"]);
@@ -518,7 +531,23 @@ function NfeTable({
                 </td>
                 <td className="px-4 py-3 text-sm">{note.emissionDate ? formatDate(note.emissionDate, true) : "—"}</td>
                 <td className="px-4 py-3 text-sm font-bold">{formatCurrency(Number(note.value || 0))}</td>
-                <td className="px-4 py-3"><NfeStatusBadge status={note.status} /></td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-col items-start gap-1">
+                    <NfeStatusBadge status={note.status} />
+                    {note.boletoSummary && (
+                      <Link
+                        href="/boletos"
+                        className="inline-flex items-center gap-1 text-[10px] font-bold hover:underline"
+                        title={`Boleto vinculado (${note.boletoSummary.count} parcela(s))`}
+                      >
+                        <Badge variant={boletoStatusMeta[note.boletoSummary.status]?.variant || "info"}>
+                          Boleto: {boletoStatusMeta[note.boletoSummary.status]?.label || note.boletoSummary.status}
+                          {note.boletoSummary.count > 1 ? ` (${note.boletoSummary.count}x)` : ""}
+                        </Badge>
+                      </Link>
+                    )}
+                  </div>
+                </td>
                 <td className="px-4 py-3 text-sm">{environmentLabel(note.environment)}</td>
                 <td className="px-4 py-3 font-mono text-xs">{note.protocol || "—"}</td>
                 <td className="px-4 py-3 text-sm">{formatDate(note.updatedAt, true)}</td>

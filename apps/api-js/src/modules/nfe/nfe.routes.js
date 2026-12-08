@@ -16,6 +16,7 @@ import { loadCertificateSigningMaterial } from "../../services/certificate-vault
 import { signNfeXml } from "../../services/xml-signature.service.js";
 import { healSefazRejectionWithAuditor, prevalidateXmlWithAuditor } from "../../services/fiscal-auditor-bridge.service.js";
 import { asyncHandler, sendSuccess } from "../../utils/response.js";
+import { getBoletoSummariesByNfeIds } from "../boletos/boleto.service.js";
 
 export const nfeRouter = Router();
 
@@ -2057,8 +2058,16 @@ nfeRouter.get(
       }),
     ]);
 
+    const boletoSummaries = await getBoletoSummariesByNfeIds(
+      companyId,
+      data.map((note) => note.id),
+    );
+
     sendSuccess(response, {
-      data: data.map(toListItem),
+      data: data.map((note) => ({
+        ...toListItem(note),
+        boletoSummary: boletoSummaries.get(note.id) || null,
+      })),
       summary: buildSummary(summaryRows),
       pagination: {
         page,
@@ -3275,7 +3284,17 @@ nfeRouter.get(
       },
     });
     if (!note) throw new AppError("NF-e nao encontrada.", "NFE_NOT_FOUND", 404);
-    sendSuccess(response, { data: { ...note, emitente: await loadCompanyEmitter(request.company.id) } });
+    const [emitente, boletoSummaries] = await Promise.all([
+      loadCompanyEmitter(request.company.id),
+      getBoletoSummariesByNfeIds(request.company.id, [note.id]),
+    ]);
+    sendSuccess(response, {
+      data: {
+        ...note,
+        emitente,
+        boletoSummary: boletoSummaries.get(note.id) || null,
+      },
+    });
   }),
 );
 
