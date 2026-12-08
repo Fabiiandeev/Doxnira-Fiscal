@@ -1,177 +1,146 @@
-﻿import { safeParseStorage, setStorage } from "@/lib/safe-storage";
-import type { FiscalAutopilotSummary, FiscalAutopilotCategory, FiscalIssue } from "@/lib/fiscal-types";
+﻿import { apiFetch, getCompanyId } from "@/lib/api";
+import type {
+  CorrectionType,
+  FiscalAutopilotCategory,
+  FiscalAutopilotSummary,
+  FiscalIssue,
+} from "@/lib/fiscal-types";
+import { getFiscalAiOverview, type FiscalAiAutopilotIssue } from "./fiscal-ai-overview-service";
 
-type AutopilotData = {
-  summary: FiscalAutopilotSummary;
-  categories: FiscalAutopilotCategory[];
-  recentCorrections: Array<{
-    id: string;
-    action: string;
-    entity: string;
-    timestamp: string;
-    type: string;
-    status: string;
-  }>;
-};
-
-const STORAGE_KEY = "ns-fiscal-autopilot-data";
-
-const emptyData: AutopilotData = {
-  summary: {
-    totalIssues: 0,
-    autoSafeCount: 0,
-    needsConfirmationCount: 0,
-    needsAccountantCount: 0,
-    financialImpact: 0,
-    fiscalScore: 0,
-    correctionsApplied: 0,
-  },
-  categories: [],
-  recentCorrections: [],
-};
-
-function getStoredData(): AutopilotData {
-  return safeParseStorage<AutopilotData>(STORAGE_KEY, emptyData);
+function normalizeAutopilotIssue(raw: FiscalAiAutopilotIssue & {
+  code?: string;
+  riskLevel?: FiscalIssue["riskLevel"];
+  responsible?: FiscalIssue["responsible"];
+  confidence?: number;
+  ruleReference?: string;
+}, index: number): FiscalIssue {
+  const type: CorrectionType = raw.type || (raw.mode === "AUTO_SAFE" ? "AUTO_SAFE" : raw.mode === "CONFIRMATION" ? "AUTO_CONFIRM" : "ACCOUNTANT_REVIEW");
+  return {
+    id: raw.id,
+    code: raw.code || `${String(raw.category || "FISCAL").slice(0, 8)}-${String(index + 1).padStart(3, "0")}`,
+    title: raw.title,
+    description: raw.description,
+    type,
+    riskLevel: raw.riskLevel || raw.severity || "MEDIUM",
+    status: raw.status || "OPEN",
+    responsible: raw.responsible || (type === "ACCOUNTANT_REVIEW" ? "ACCOUNTANT" : "FISCAL_AI"),
+    financialImpact: Number(raw.financialImpact) || 0,
+    confidence: raw.confidence,
+    ruleReference: raw.ruleReference,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    autoFixAction: raw.autoFixAction,
+  };
 }
 
-function setStoredData(data: AutopilotData) {
-  setStorage(STORAGE_KEY, data);
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("ns-fiscal-autopilot-updated"));
-  }
-}
+const emptySummary: FiscalAutopilotSummary = {
+  totalIssues: 0,
+  autoSafeCount: 0,
+  needsConfirmationCount: 0,
+  needsAccountantCount: 0,
+  financialImpact: 0,
+  fiscalScore: 0,
+  correctionsApplied: 0,
+};
 
 export async function getFiscalAutopilotSummary(): Promise<FiscalAutopilotSummary> {
-  const data = getStoredData();
-  return data.summary;
+  try {
+    const overview = await getFiscalAiOverview();
+    if (!overview) return emptySummary;
+    return {
+      totalIssues: overview.autopilot.summary.totalIssues,
+      autoSafeCount: overview.autopilot.summary.autoSafeCount,
+      needsConfirmationCount: overview.autopilot.summary.requiresConfirmationCount,
+      needsAccountantCount: overview.autopilot.summary.manualCount,
+      financialImpact: overview.autopilot.summary.financialImpact,
+      fiscalScore: overview.score.value,
+      correctionsApplied: overview.autopilot.summary.resolvedToday,
+    };
+  } catch {
+    return emptySummary;
+  }
 }
 
 export async function getFiscalAutopilotCategories(): Promise<FiscalAutopilotCategory[]> {
-  const data = getStoredData();
-  return data.categories;
+  try {
+    const overview = await getFiscalAiOverview();
+    if (!overview) return [];
+    return overview.autopilot.categories.map((cat) => {
+      const items = cat.items.map((item, idx) => normalizeAutopilotIssue(item, idx));
+      const dominantType: CorrectionType = items[0]?.type ?? "AUTO_SAFE";
+      return {
+        label: cat.name,
+        count: cat.count,
+        items,
+        type: dominantType,
+      };
+    });
+  } catch {
+    return [];
+  }
 }
 
 export async function getFiscalAutopilotIssues(type?: string): Promise<FiscalIssue[]> {
-  const data = getStoredData();
-  const allIssues = data.categories.flatMap(c => c.items);
-  if (type) return allIssues.filter(i => i.type === type);
-  return allIssues;
+  try {
+    const overview = await getFiscalAiOverview();
+    if (!overview) return [];
+    const allIssues = overview.autopilot.issues.map((item, idx) => normalizeAutopilotIssue(item, idx));
+    if (type) return allIssues.filter((i) => i.type === type);
+    return allIssues;
+  } catch {
+    return [];
+  }
+}
+
+async function runBatchAction(issueIds: string[], action: string): Promise<{ success: number; failed: number }> {
+  const companyId = getCompanyId();
+  if (!companyId || issueIds.length === 0) {
+    return { success: 0, failed: issueIds.length };
+  }
+
+  let success = 0;
+  let failed = 0;
+  for (const issueId of issueIds) {
+    try {
+      await apiFetch(`/companies/${companyId}/fiscal-ai/radar/${issueId}/action`, {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      success += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("ns-fiscal-autopilot-updated"));
+  }
+  return { success, failed };
 }
 
 export async function applyAutoFix(issueIds: string[]): Promise<{ success: number; failed: number }> {
-  const data = getStoredData();
-  let success = 0;
-  let failed = 0;
-
-  for (const issueId of issueIds) {
-    for (const category of data.categories) {
-      const issue = category.items.find(i => i.id === issueId);
-      if (issue && issue.type === "AUTO_SAFE") {
-        issue.status = "AUTO_FIXED";
-        issue.updatedAt = new Date().toISOString();
-        data.summary.autoSafeCount = Math.max(0, data.summary.autoSafeCount - 1);
-        data.summary.totalIssues = Math.max(0, data.summary.totalIssues - 1);
-        data.summary.correctionsApplied++;
-        data.recentCorrections.unshift({
-          id: "log-" + Date.now(),
-          action: issue.autoFixAction || "Correcao automatica aplicada",
-          entity: issue.title,
-          timestamp: new Date().toISOString(),
-          type: "AUTO_SAFE",
-          status: "SUCCESS",
-        });
-        success++;
-        break;
-      } else if (issue) {
-        failed++;
-      }
-    }
-  }
-
-  setStoredData(data);
-  return { success, failed };
+  return runBatchAction(issueIds, "AUTO_FIX");
 }
 
 export async function applyConfirmation(issueIds: string[]): Promise<{ success: number; failed: number }> {
-  const data = getStoredData();
-  let success = 0;
-  let failed = 0;
-
-  for (const issueId of issueIds) {
-    for (const category of data.categories) {
-      const issue = category.items.find(i => i.id === issueId);
-      if (issue && issue.type === "AUTO_CONFIRM") {
-        issue.status = "RESOLVED";
-        issue.updatedAt = new Date().toISOString();
-        data.summary.needsConfirmationCount = Math.max(0, data.summary.needsConfirmationCount - 1);
-        data.summary.totalIssues = Math.max(0, data.summary.totalIssues - 1);
-        data.summary.correctionsApplied++;
-        data.recentCorrections.unshift({
-          id: "log-" + Date.now(),
-          action: issue.autoFixAction || "Confirmacao aplicada",
-          entity: issue.title,
-          timestamp: new Date().toISOString(),
-          type: "AUTO_CONFIRM",
-          status: "SUCCESS",
-        });
-        success++;
-        break;
-      } else if (issue) {
-        failed++;
-      }
-    }
-  }
-
-  setStoredData(data);
-  return { success, failed };
+  return runBatchAction(issueIds, "APPLY_AI");
 }
 
 export async function sendToAccountant(issueIds: string[]): Promise<{ success: number; failed: number }> {
-  const data = getStoredData();
-  let success = 0;
-  let failed = 0;
-
-  for (const issueId of issueIds) {
-    for (const category of data.categories) {
-      const issue = category.items.find(i => i.id === issueId);
-      if (issue && issue.type === "ACCOUNTANT_REVIEW") {
-        issue.status = "WAITING_ACCOUNTANT";
-        issue.updatedAt = new Date().toISOString();
-        data.summary.needsAccountantCount = Math.max(0, data.summary.needsAccountantCount - 1);
-        data.summary.totalIssues = Math.max(0, data.summary.totalIssues - 1);
-        data.recentCorrections.unshift({
-          id: "log-" + Date.now(),
-          action: "Enviado para contador",
-          entity: issue.title,
-          timestamp: new Date().toISOString(),
-          type: "ACCOUNTANT_REVIEW",
-          status: "PENDING",
-        });
-        success++;
-        break;
-      } else if (issue) {
-        failed++;
-      }
-    }
-  }
-
-  setStoredData(data);
-  return { success, failed };
+  return runBatchAction(issueIds, "SEND_ACCOUNTANT");
 }
 
-export async function getRecentCorrections(): Promise<AutopilotData["recentCorrections"]> {
-  const data = getStoredData();
-  return data.recentCorrections;
+export async function getRecentCorrections(): Promise<
+  Array<{ id: string; action: string; entity: string; timestamp: string; type: string; status: string }>
+> {
+  try {
+    const overview = await getFiscalAiOverview();
+    return overview?.autopilot.recentCorrections ?? [];
+  } catch {
+    return [];
+  }
 }
 
 export async function revalidateAll(): Promise<FiscalAutopilotSummary> {
-  const data = getStoredData();
-  const allIssues = data.categories.flatMap(c => c.items);
-  data.summary.totalIssues = allIssues.filter(i => i.status === "OPEN" || i.status === "IN_PROGRESS" || i.status === "WAITING_ACCOUNTANT" || i.status === "WAITING_CLIENT").length;
-  data.summary.autoSafeCount = allIssues.filter(i => i.type === "AUTO_SAFE" && (i.status === "OPEN" || i.status === "IN_PROGRESS")).length;
-  data.summary.needsConfirmationCount = allIssues.filter(i => i.type === "AUTO_CONFIRM" && (i.status === "OPEN" || i.status === "IN_PROGRESS")).length;
-  data.summary.needsAccountantCount = allIssues.filter(i => i.type === "ACCOUNTANT_REVIEW" && (i.status === "OPEN" || i.status === "IN_PROGRESS" || i.status === "WAITING_ACCOUNTANT")).length;
-
-  setStoredData(data);
-  return data.summary;
+  return getFiscalAutopilotSummary();
 }
