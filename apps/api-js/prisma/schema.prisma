@@ -634,6 +634,9 @@ model Company {
   accountantChecklists      AccountantMonthlyChecklist[]
   accountantMessages        AccountantMessage[]
   accountantDownloadLogs    AccountantDownloadLog[]
+  boletoBankConfig          BoletoBankConfig?
+  cnabBatches               CnabBatch[]
+  spedImportSessions        SpedImportSession[]
 
   @@index([ownerId])
   @@map("companies")
@@ -3221,10 +3224,18 @@ model Boleto {
   interestRate      Decimal?  @map("interest_rate") @db.Decimal(8, 4)
   fineRate          Decimal?  @map("fine_rate") @db.Decimal(8, 4)
   instructions      String?   @db.Text
-  installmentNumber Int       @default(1) @map("installment_number")
-  totalInstallments Int       @default(1) @map("total_installments")
-  createdAt         DateTime  @default(now()) @map("created_at")
-  updatedAt         DateTime  @updatedAt @map("updated_at")
+  installmentNumber   Int       @default(1) @map("installment_number")
+  totalInstallments   Int       @default(1) @map("total_installments")
+  nossoNumero         String?   @map("nosso_numero") @db.VarChar(30)
+  nossoNumeroDv       String?   @map("nosso_numero_dv") @db.VarChar(4)
+  cnabLayout          String?   @default("240") @map("cnab_layout") @db.VarChar(10)
+  remessaNumber       Int?      @map("remessa_number")
+  bankCode            String?   @map("bank_code") @db.VarChar(10)
+  bankProtocol        String?   @map("bank_protocol") @db.VarChar(80)
+  bankAuthorizedAt    DateTime? @map("bank_authorized_at")
+  bankRejectionReason String?   @map("bank_rejection_reason") @db.Text
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
 
   company     Company       @relation(fields: [companyId], references: [id])
   events      BoletoEvent[]
@@ -3234,6 +3245,7 @@ model Boleto {
   @@index([companyId, dueDate])
   @@index([companyId, nfeDocumentId])
   @@index([companyId, createdAt(sort: Desc)])
+  @@index([companyId, nossoNumero])
   @@index([providerId])
   @@map("boletos")
 }
@@ -3388,4 +3400,69 @@ model AccountantDownloadLog {
   @@index([companyId, createdAt(sort: Desc)])
   @@index([officeId, createdAt(sort: Desc)])
   @@map("accountant_download_logs")
+}
+
+model BoletoBankConfig {
+  id                String   @id @default(uuid()) @db.Uuid
+  companyId         String   @unique @map("company_id") @db.Uuid
+  bankCode          String   @default("001") @map("bank_code") @db.VarChar(10)
+  bankName          String   @default("Banco do Brasil") @map("bank_name") @db.VarChar(120)
+  cnabLayout        String   @default("240") @map("cnab_layout") @db.VarChar(10)
+  agency            String   @default("0001") @db.VarChar(20)
+  account           String   @default("000001") @db.VarChar(30)
+  accountDv         String?  @map("account_dv") @db.VarChar(4)
+  wallet            String   @default("17") @db.VarChar(10)
+  agreement         String?  @db.VarChar(30)
+  beneficiaryCode   String?  @map("beneficiary_code") @db.VarChar(30)
+  nextNossoNumero   Int      @default(1) @map("next_nosso_numero")
+  nextRemessaNumber Int      @default(1) @map("next_remessa_number")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@map("boleto_bank_configs")
+}
+
+model CnabBatch {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @map("company_id") @db.Uuid
+  direction        String   @db.VarChar(20)
+  layout           String   @db.VarChar(10)
+  bankCode         String   @map("bank_code") @db.VarChar(10)
+  sequenceNumber   Int      @map("sequence_number")
+  fileName         String   @map("file_name") @db.VarChar(255)
+  content          String   @db.Text
+  boletosCount     Int      @default(0) @map("boletos_count")
+  processedSummary Json?    @map("processed_summary")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([companyId, direction])
+  @@map("cnab_batches")
+}
+
+model SpedImportSession {
+  id                 String   @id @default(uuid()) @db.Uuid
+  companyId          String   @map("company_id") @db.Uuid
+  fileName           String   @map("file_name") @db.VarChar(255)
+  spedType           String   @default("EFD_ICMS_IPI") @map("sped_type") @db.VarChar(40)
+  periodLabel        String?  @map("period_label") @db.VarChar(40)
+  cnpj               String?  @db.VarChar(14)
+  originalContent    String   @map("original_content") @db.Text
+  correctedContent   String?  @map("corrected_content") @db.Text
+  totalLines         Int      @default(0) @map("total_lines")
+  cteCount           Int      @default(0) @map("cte_count")
+  divergencesJson    Json     @map("divergences_json")
+  correctionLogsJson Json     @map("correction_logs_json")
+  status             String   @default("IMPORTED") @db.VarChar(30)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("sped_import_sessions")
 }

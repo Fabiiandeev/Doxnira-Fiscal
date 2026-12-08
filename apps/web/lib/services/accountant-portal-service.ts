@@ -519,3 +519,34 @@ export function listAccountantDownloadLogs(input: AccountantCompanyContext) {
     { headers: officeHeaders(input.officeId) },
   );
 }
+
+export type AccountantSpedImportItem = {
+  id: string;
+  companyId: string;
+  fileName: string;
+  spedType: string;
+  periodLabel: string | null;
+  cnpj: string | null;
+  totalLines: number;
+  cteCount: number;
+  status: string;
+  hasCorrectedContent: boolean;
+  openDivergencesCount: number;
+  correctionsCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function listAccountantSpedImports(input: AccountantCompanyContext) {
+  return apiFetch<{ data: AccountantSpedImportItem[] }>(
+    `/accountant/companies/${input.companyId}/sped-imports`,
+    { headers: officeHeaders(input.officeId) },
+  );
+}
+
+export function downloadAccountantSpedImport(input: AccountantCompanyContext & { importId: string }) {
+  return apiFetch<{ id: string; fileName: string; content: string }>(
+    `/accountant/companies/${input.companyId}/sped-imports/${input.importId}/download?format=json`,
+    { headers: officeHeaders(input.officeId) },
+  );
+}

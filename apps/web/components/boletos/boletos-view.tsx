@@ -5,10 +5,12 @@ import {
   AlertTriangle,
   Banknote,
   Barcode,
+  Building2,
   CheckCircle2,
   Clock,
   Copy,
   CreditCard,
+  Download,
   Eye,
   FileDown,
   FileText,
@@ -17,11 +19,13 @@ import {
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
+  Upload,
   Webhook,
   XCircle,
   Zap,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { useCompanyContext } from "@/components/providers/company-provider";
@@ -33,14 +37,19 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import {
   cancelBoleto,
+  generateCnabRemessa,
+  getBoletoBankConfig,
   getBoletoDetail,
   issueBoletos,
   listBoletos,
   listBoletoWebhookLogs,
+  listCnabBatches,
   listReceivables,
   manualSettleBoleto,
   openBoletoPdf,
+  processCnabRetorno,
   resendBoleto,
+  saveBoletoBankConfig,
   simulateBoletoWebhook,
   type BoletoRecord,
   type BoletoStatus,
@@ -48,13 +57,15 @@ import {
 import { listNfe } from "@/lib/services/nfe-service";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 
-type TabKey = "boletos" | "receivables" | "webhooks";
+type TabKey = "boletos" | "receivables" | "cnab" | "webhooks";
 
 export const BOLETO_STATUS_META: Record<
   BoletoStatus,
   { label: string; variant: "neutral" | "warning" | "danger" | "success" | "info" | "dark" | "lime" }
 > = {
   AGUARDANDO_EMISSAO: { label: "Aguardando emissão", variant: "neutral" },
+  AGUARDANDO_REGISTRO: { label: "Aguardando registro bancário", variant: "warning" },
+  REGISTRADO: { label: "Registrado / Autorizado", variant: "success" },
   EMITIDO: { label: "Emitido", variant: "info" },
   ENVIADO: { label: "Enviado", variant: "info" },
   VISUALIZADO: { label: "Visualizado", variant: "lime" },
@@ -62,7 +73,7 @@ export const BOLETO_STATUS_META: Record<
   PAGO: { label: "Pago (aguardando liquidação)", variant: "warning" },
   LIQUIDADO: { label: "Liquidado", variant: "success" },
   CANCELADO: { label: "Cancelado", variant: "dark" },
-  FALHA_NA_EMISSAO: { label: "Falha na emissão", variant: "danger" },
+  FALHA_NA_EMISSAO: { label: "Falha / Rejeitado", variant: "danger" },
 };
 
 const RECEIVABLE_STATUS_META: Record<
@@ -117,6 +128,18 @@ export function BoletosView() {
   const [newFineRate, setNewFineRate] = useState("2");
   const [newInstructions, setNewInstructions] = useState("Pagável em qualquer banco até o vencimento.");
 
+  // Form Configuração Bancária & CNAB
+  const [bankCode, setBankCode] = useState("001");
+  const [cnabLayout, setCnabLayout] = useState("240");
+  const [agency, setAgency] = useState("0001");
+  const [account, setAccount] = useState("000001");
+  const [accountDv, setAccountDv] = useState("0");
+  const [wallet, setWallet] = useState("17");
+  const [agreement, setAgreement] = useState("");
+  const [beneficiaryCode, setBeneficiaryCode] = useState("");
+  const [nextNossoNumero, setNextNossoNumero] = useState("1");
+  const [nextRemessaNumber, setNextRemessaNumber] = useState("1");
+
   const boletosQuery = useQuery({
     queryKey: ["boletos", activeCompanyId, statusFilter, search, fromDate, toDate],
     queryFn: () =>
@@ -140,6 +163,33 @@ export function BoletosView() {
     queryFn: () => listBoletoWebhookLogs(),
     enabled: Boolean(activeCompanyId) && tab === "webhooks",
   });
+
+  const bankConfigQuery = useQuery({
+    queryKey: ["boleto-bank-config", activeCompanyId],
+    queryFn: () => getBoletoBankConfig(),
+    enabled: Boolean(activeCompanyId) && tab === "cnab",
+  });
+
+  const cnabBatchesQuery = useQuery({
+    queryKey: ["boleto-cnab-batches", activeCompanyId],
+    queryFn: () => listCnabBatches(),
+    enabled: Boolean(activeCompanyId) && tab === "cnab",
+  });
+
+  useEffect(() => {
+    const cfg = bankConfigQuery.data?.data;
+    if (!cfg) return;
+    setBankCode(cfg.bankCode || "001");
+    setCnabLayout(cfg.cnabLayout || "240");
+    setAgency(cfg.agency || "0001");
+    setAccount(cfg.account || "000001");
+    setAccountDv(cfg.accountDv || "");
+    setWallet(cfg.wallet || "17");
+    setAgreement(cfg.agreement || "");
+    setBeneficiaryCode(cfg.beneficiaryCode || "");
+    setNextNossoNumero(String(cfg.nextNossoNumero ?? 1));
+    setNextRemessaNumber(String(cfg.nextRemessaNumber ?? 1));
+  }, [bankConfigQuery.data]);
 
   const detailQuery = useQuery({
     queryKey: ["boleto-detail", activeCompanyId, detailId],
@@ -177,10 +227,68 @@ export function BoletosView() {
     queryClient.invalidateQueries({ queryKey: ["boletos"] });
     queryClient.invalidateQueries({ queryKey: ["receivables"] });
     queryClient.invalidateQueries({ queryKey: ["boleto-webhook-logs"] });
+    queryClient.invalidateQueries({ queryKey: ["boleto-bank-config"] });
+    queryClient.invalidateQueries({ queryKey: ["boleto-cnab-batches"] });
     queryClient.invalidateQueries({ queryKey: ["boleto-detail"] });
     queryClient.invalidateQueries({ queryKey: ["alerts"] });
     queryClient.invalidateQueries({ queryKey: ["boleto-liquidation-alerts"] });
   }
+
+  function downloadTextFile(fileName: string, content: string) {
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  const saveBankConfigMutation = useMutation({
+    mutationFn: saveBoletoBankConfig,
+    onSuccess: (res) => {
+      notify({
+        title: "Configuração bancária salva",
+        description: `${res.data.bankName} · Layout CNAB ${res.data.cnabLayout}.`,
+        tone: "success",
+      });
+      refreshAll();
+    },
+    onError: (error) => {
+      notify({ title: "Erro ao salvar configuração bancária", description: (error as Error).message, tone: "error" });
+    },
+  });
+
+  const remessaMutation = useMutation({
+    mutationFn: () => generateCnabRemessa({ bankCode, layout: cnabLayout }),
+    onSuccess: (res) => {
+      downloadTextFile(res.fileName, res.content);
+      notify({
+        title: `Remessa CNAB ${res.layout} gerada`,
+        description: `${res.fileName} (${res.boletosCount} boleto(s) · ${res.lineLength} chars/linha).`,
+        tone: "success",
+      });
+      refreshAll();
+    },
+    onError: (error) => {
+      notify({ title: "Erro ao gerar remessa CNAB", description: (error as Error).message, tone: "error" });
+    },
+  });
+
+  const retornoMutation = useMutation({
+    mutationFn: processCnabRetorno,
+    onSuccess: (res) => {
+      notify({
+        title: `Retorno CNAB ${res.summary.layout} processado`,
+        description: `Autorizados: ${res.summary.authorizedCount} · Liquidados: ${res.summary.settledCount} · Rejeitados: ${res.summary.rejectedCount} · Baixados: ${res.summary.canceledCount}.`,
+        tone: "success",
+      });
+      refreshAll();
+    },
+    onError: (error) => {
+      notify({ title: "Erro ao processar retorno CNAB", description: (error as Error).message, tone: "error" });
+    },
+  });
 
   const issueMutation = useMutation({
     mutationFn: issueBoletos,
@@ -252,15 +360,27 @@ export function BoletosView() {
   });
 
   const simulateMutation = useMutation({
-    mutationFn: ({ boletoId, eventType }: { boletoId: string; eventType: "boleto_pago" | "boleto_liquidado" }) =>
-      simulateBoletoWebhook(boletoId, eventType),
+    mutationFn: ({
+      boletoId,
+      eventType,
+    }: {
+      boletoId: string;
+      eventType: "boleto_registrado" | "boleto_pago" | "boleto_liquidado";
+    }) => simulateBoletoWebhook(boletoId, eventType),
     onSuccess: (result) => {
       notify({
-        title: result.eventType === "boleto_liquidado" ? "Webhook de liquidação processado" : "Webhook de pagamento processado",
+        title:
+          result.eventType === "boleto_registrado"
+            ? "Boleto autorizado pelo banco"
+            : result.eventType === "boleto_liquidado"
+              ? "Webhook de liquidação processado"
+              : "Webhook de pagamento processado",
         description:
-          result.eventType === "boleto_liquidado"
-            ? "Boleto liquidado, conta a receber baixada automaticamente e alerta disparado!"
-            : "Boleto marcado como PAGO (aguardando liquidação para baixa do financeiro).",
+          result.eventType === "boleto_registrado"
+            ? "Boleto registrado e liberado para envio ao cliente."
+            : result.eventType === "boleto_liquidado"
+              ? "Boleto liquidado, conta a receber baixada automaticamente e alerta disparado!"
+              : "Boleto marcado como PAGO (aguardando liquidação para baixa do financeiro).",
         tone: "success",
       });
       refreshAll();
@@ -405,6 +525,7 @@ export function BoletosView() {
         {[
           { key: "boletos" as const, label: "Boletos", icon: Barcode },
           { key: "receivables" as const, label: "Contas a Receber", icon: Banknote },
+          { key: "cnab" as const, label: "Configuração Bancária & CNAB", icon: Building2 },
           { key: "webhooks" as const, label: "Logs de Webhook", icon: Webhook },
         ].map((item) => {
           const Icon = item.icon;
@@ -563,12 +684,34 @@ export function BoletosView() {
                             </Button>
                             {!isFinal && (
                               <>
+                                {boleto.status === "AGUARDANDO_REGISTRO" && (
+                                  <Button
+                                    size="sm"
+                                    variant="lime"
+                                    title="Simular autorização pelo banco (boleto_registrado)"
+                                    onClick={() =>
+                                      simulateMutation.mutate({ boletoId: boleto.id, eventType: "boleto_registrado" })
+                                    }
+                                    disabled={simulateMutation.isPending}
+                                  >
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                    <span className="hidden xl:inline">Autorizar</span>
+                                  </Button>
+                                )}
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  title="Reenviar boleto"
+                                  title={
+                                    boleto.status === "AGUARDANDO_REGISTRO" || boleto.status === "FALHA_NA_EMISSAO"
+                                      ? "Envio bloqueado até autorização do banco"
+                                      : "Enviar / Reenviar boleto"
+                                  }
                                   onClick={() => resendMutation.mutate(boleto)}
-                                  disabled={resendMutation.isPending}
+                                  disabled={
+                                    resendMutation.isPending ||
+                                    boleto.status === "AGUARDANDO_REGISTRO" ||
+                                    boleto.status === "FALHA_NA_EMISSAO"
+                                  }
                                 >
                                   <Send className="h-3.5 w-3.5" />
                                 </Button>
@@ -686,6 +829,230 @@ export function BoletosView() {
             </div>
           )}
         </Card>
+      )}
+
+      {tab === "cnab" && (
+        <div className="space-y-4">
+          <Card className="p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-ink">Configuração Bancária & Layout CNAB 240 / 400</h3>
+                <p className="text-xs text-subtle">
+                  Configure convênio, carteira e layout do banco. Caixa (104) exige CNAB 240 automaticamente.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="lime"
+                  disabled={remessaMutation.isPending}
+                  onClick={() => remessaMutation.mutate()}
+                >
+                  <Download className="h-4 w-4" />
+                  {remessaMutation.isPending ? "Gerando..." : `Gerar Remessa CNAB ${cnabLayout}`}
+                </Button>
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-extrabold text-ink hover:bg-muted">
+                  <Upload className="h-4 w-4" />
+                  Importar Retorno CNAB (.RET)
+                  <input
+                    type="file"
+                    accept=".ret,.txt,.cnab"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        retornoMutation.mutate({
+                          fileName: file.name,
+                          content: String(reader.result || ""),
+                        });
+                      };
+                      reader.readAsText(file);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <Button
+                  variant="outline"
+                  disabled={retornoMutation.isPending}
+                  onClick={() => retornoMutation.mutate({ generateSample: true, occurrenceCode: "02" })}
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  Retorno de Teste (Autorizar 02)
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={retornoMutation.isPending}
+                  onClick={() => retornoMutation.mutate({ generateSample: true, occurrenceCode: "06" })}
+                >
+                  <Zap className="h-4 w-4" />
+                  Retorno de Teste (Liquidar 06)
+                </Button>
+              </div>
+            </div>
+
+            {(() => {
+              const catalog = bankConfigQuery.data?.catalog ?? [
+                { code: "001", name: "Banco do Brasil", allowedLayouts: ["240", "400"], defaultLayout: "240", defaultWallet: "17" },
+                { code: "033", name: "Santander", allowedLayouts: ["240", "400"], defaultLayout: "240", defaultWallet: "101" },
+                { code: "104", name: "Caixa Econômica Federal", allowedLayouts: ["240"], defaultLayout: "240", defaultWallet: "14" },
+                { code: "237", name: "Bradesco", allowedLayouts: ["240", "400"], defaultLayout: "400", defaultWallet: "09" },
+                { code: "341", name: "Itaú Unibanco", allowedLayouts: ["240", "400"], defaultLayout: "400", defaultWallet: "109" },
+                { code: "748", name: "Sicredi", allowedLayouts: ["240", "400"], defaultLayout: "240", defaultWallet: "01" },
+                { code: "756", name: "Sicoob", allowedLayouts: ["240", "400"], defaultLayout: "240", defaultWallet: "01" },
+              ];
+              const selectedBank = catalog.find((b) => b.code === bankCode) || catalog[0];
+              const layoutInvalid = selectedBank && !selectedBank.allowedLayouts.includes(cnabLayout);
+
+              return (
+                <form
+                  className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveBankConfigMutation.mutate({
+                      bankCode,
+                      cnabLayout,
+                      agency,
+                      account,
+                      accountDv,
+                      wallet,
+                      agreement,
+                      beneficiaryCode,
+                      nextNossoNumero: Number(nextNossoNumero) || 1,
+                      nextRemessaNumber: Number(nextRemessaNumber) || 1,
+                    });
+                  }}
+                >
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block font-bold text-subtle">Banco</label>
+                    <select
+                      value={bankCode}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setBankCode(code);
+                        const found = catalog.find((b) => b.code === code);
+                        if (found) {
+                          if (!found.allowedLayouts.includes(cnabLayout)) {
+                            setCnabLayout(found.defaultLayout);
+                          }
+                          setWallet(found.defaultWallet);
+                        }
+                      }}
+                      className="h-10 w-full rounded-xl border border-line bg-white px-3 text-xs font-bold outline-none"
+                    >
+                      {catalog.map((b) => (
+                        <option key={b.code} value={b.code}>
+                          {b.code} — {b.name} (CNAB {b.allowedLayouts.join("/")})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-subtle">Layout CNAB</label>
+                    <select
+                      value={cnabLayout}
+                      onChange={(e) => setCnabLayout(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-line bg-white px-3 text-xs font-bold outline-none"
+                    >
+                      <option value="240">CNAB 240 (FEBRABAN)</option>
+                      <option value="400" disabled={selectedBank && !selectedBank.allowedLayouts.includes("400")}>
+                        CNAB 400 {selectedBank && !selectedBank.allowedLayouts.includes("400") ? "(Não suportado)" : ""}
+                      </option>
+                    </select>
+                    {layoutInvalid && (
+                      <p className="mt-1 text-[10px] font-bold text-red-600">
+                        {selectedBank.name} aceita apenas CNAB {selectedBank.allowedLayouts.join("/")}.
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-subtle">Carteira</label>
+                    <Input value={wallet} onChange={(e) => setWallet(e.target.value)} placeholder="17" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-subtle">Agência</label>
+                    <Input value={agency} onChange={(e) => setAgency(e.target.value)} placeholder="0001" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-subtle">Conta</label>
+                    <Input value={account} onChange={(e) => setAccount(e.target.value)} placeholder="000001" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-subtle">DV Conta</label>
+                    <Input value={accountDv} onChange={(e) => setAccountDv(e.target.value)} placeholder="0" maxLength={4} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-subtle">Convênio</label>
+                    <Input value={agreement} onChange={(e) => setAgreement(e.target.value)} placeholder="Número do convênio" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-subtle">Código Beneficiário</label>
+                    <Input value={beneficiaryCode} onChange={(e) => setBeneficiaryCode(e.target.value)} placeholder="Código beneficiário" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-subtle">Nosso Número Inicial</label>
+                    <Input type="number" min={1} value={nextNossoNumero} onChange={(e) => setNextNossoNumero(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-subtle">Próxima Remessa nº</label>
+                    <Input type="number" min={1} value={nextRemessaNumber} onChange={(e) => setNextRemessaNumber(e.target.value)} />
+                  </div>
+                  <div className="flex items-end">
+                    <Button type="submit" variant="lime" className="w-full" disabled={saveBankConfigMutation.isPending || Boolean(layoutInvalid)}>
+                      {saveBankConfigMutation.isPending ? "Salvando..." : "Salvar Configuração Bancária"}
+                    </Button>
+                  </div>
+                </form>
+              );
+            })()}
+          </Card>
+
+          <Card className="overflow-hidden">
+            <div className="border-b border-line px-5 py-3 text-xs font-extrabold text-ink">
+              Histórico de Remessas (.REM) e Retornos (.RET)
+            </div>
+            {cnabBatchesQuery.isLoading ? (
+              <div className="p-6 text-xs text-subtle">Carregando lotes CNAB...</div>
+            ) : (cnabBatchesQuery.data?.data.length ?? 0) === 0 ? (
+              <div className="p-8 text-center text-xs text-subtle">
+                Nenhuma remessa ou retorno CNAB processado ainda.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[800px] text-left text-xs">
+                  <thead className="bg-muted/50 text-[10px] font-extrabold uppercase tracking-[0.08em] text-subtle">
+                    <tr>
+                      <th className="px-4 py-3">Data / Hora</th>
+                      <th className="px-4 py-3">Tipo</th>
+                      <th className="px-4 py-3">Banco / Layout</th>
+                      <th className="px-4 py-3">Sequência</th>
+                      <th className="px-4 py-3">Arquivo</th>
+                      <th className="px-4 py-3">Boletos</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {cnabBatchesQuery.data!.data.map((batch) => (
+                      <tr key={batch.id} className="bg-white hover:bg-muted/20">
+                        <td className="px-4 py-3">{formatDate(batch.createdAt, true)}</td>
+                        <td className="px-4 py-3">
+                          <Badge variant={batch.direction === "REMESSA" ? "info" : "success"}>
+                            {batch.direction}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3 font-bold">
+                          Banco {batch.bankCode} · CNAB {batch.layout}
+                        </td>
+                        <td className="px-4 py-3 font-mono">#{batch.sequenceNumber}</td>
+                        <td className="px-4 py-3 font-mono text-[11px]">{batch.fileName}</td>
+                        <td className="px-4 py-3 font-bold">{batch.boletosCount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
       )}
 
       {tab === "webhooks" && (
@@ -855,6 +1222,20 @@ export function BoletosView() {
                         </div>
                       </div>
                     </div>
+
+                    {b.bankAuthorizedAt ? (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs font-semibold text-emerald-900">
+                        Autorizado pelo banco em {formatDate(b.bankAuthorizedAt, true)} · Protocolo {b.bankProtocol || "—"} · Layout CNAB {b.cnabLayout || "240"} · Remessa nº {b.remessaNumber ?? "—"}
+                      </div>
+                    ) : b.bankRejectionReason ? (
+                      <div className="rounded-xl border border-red-200 bg-red-50/70 p-3 text-xs font-semibold text-red-900">
+                        Rejeitado pelo banco: {b.bankRejectionReason}
+                      </div>
+                    ) : b.status === "AGUARDANDO_REGISTRO" ? (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs font-semibold text-amber-900">
+                        Aguardando autorização bancária (Layout CNAB {b.cnabLayout || "240"} · Remessa nº {b.remessaNumber ?? "Pendente"}). O envio ao cliente fica bloqueado até a confirmação do banco.
+                      </div>
+                    ) : null}
 
                     <div className="space-y-2 rounded-xl border border-line p-3">
                       <div className="flex items-center justify-between gap-2">

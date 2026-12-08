@@ -121,3 +121,121 @@ export function getCteDacteHtml(cteId: string) {
     `/companies/${companyId()}/cte/${cteId}/dacte?format=json`,
   );
 }
+
+export interface SpedDivergence {
+  id: string;
+  type: "MISSING_IN_SYSTEM" | "MISSING_IN_SPED" | "VALUE_MISMATCH" | "CFOP_MISMATCH" | "KEY_MISMATCH" | "MATCH";
+  severity: "OK" | "WARNING" | "ERROR";
+  lineNumber: number | null;
+  d190LineNumber: number | null;
+  number: string | null;
+  series: string | null;
+  accessKey: string | null;
+  spedAmount: number | null;
+  systemAmount: number | null;
+  spedCfop: string | null;
+  systemCfop: string | null;
+  spedAccessKey: string | null;
+  systemAccessKey: string | null;
+  systemCteId: string | null;
+  emissionDate: string | null;
+  message: string;
+  resolved: boolean;
+}
+
+export interface SpedCorrectionLog {
+  at: string;
+  actor: string;
+  divergenceId: string;
+  action: string;
+  field: string;
+  oldValue: string;
+  newValue: string;
+}
+
+export interface SpedImportSessionRecord {
+  id: string;
+  companyId: string;
+  fileName: string;
+  spedType: string;
+  periodLabel: string | null;
+  cnpj: string | null;
+  totalLines: number;
+  cteCount: number;
+  divergencesJson: SpedDivergence[];
+  correctionLogsJson: SpedCorrectionLog[];
+  status: string;
+  hasCorrectedContent?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function importCteSpedFile(payload: { fileName: string; content: string }) {
+  return apiFetch<{
+    session: SpedImportSessionRecord;
+    summary: {
+      fileName: string;
+      spedType: string;
+      periodLabel: string | null;
+      companyName: string | null;
+      cnpj: string | null;
+      totalLines: number;
+      cteCount: number;
+      openDivergences: number;
+      matchedCount: number;
+    };
+    divergences: SpedDivergence[];
+  }>(`/companies/${companyId()}/cte/sped/import`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listCteSpedImports() {
+  return apiFetch<{ data: SpedImportSessionRecord[] }>(`/companies/${companyId()}/cte/sped/imports`);
+}
+
+export function importMissingCteFromSped(importId: string, divergenceId: string) {
+  return apiFetch<{
+    cte: TransportDocument;
+    session: SpedImportSessionRecord;
+    divergences: SpedDivergence[];
+    correctionLogs: SpedCorrectionLog[];
+  }>(`/companies/${companyId()}/cte/sped/imports/${importId}/import-missing`, {
+    method: "POST",
+    body: JSON.stringify({ divergenceId }),
+  });
+}
+
+export function correctCteSpedDivergence(
+  importId: string,
+  payload: { divergenceId: string; source?: "SYSTEM" | "MANUAL"; field?: string; manualValue?: string | number },
+) {
+  return apiFetch<{
+    session: SpedImportSessionRecord;
+    divergences: SpedDivergence[];
+    correctionLogs: SpedCorrectionLog[];
+    logEntry: SpedCorrectionLog;
+  }>(`/companies/${companyId()}/cte/sped/imports/${importId}/correct`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function autoCorrectCteSped(importId: string) {
+  return apiFetch<{
+    session: SpedImportSessionRecord;
+    correctedCount: number;
+    divergences: SpedDivergence[];
+    correctionLogs: SpedCorrectionLog[];
+  }>(`/companies/${companyId()}/cte/sped/imports/${importId}/auto-correct`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function downloadCorrectedCteSped(importId: string) {
+  return apiFetch<{ id: string; fileName: string; content: string }>(
+    `/companies/${companyId()}/cte/sped/imports/${importId}/download-corrected?format=json`,
+  );
+}
