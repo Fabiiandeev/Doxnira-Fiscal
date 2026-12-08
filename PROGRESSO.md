@@ -16,13 +16,26 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **Todas as 4 etapas do Prompt Master V2 concluídas na `master`** (100% das entregas locais implementadas, migradas no banco local e validadas com 0 erros).
+- **Prompt Master V3 — Bloco V3-B (Correções 4 e 5)** na branch `fix/v3-cnab-cte-sped`:
+  - Correção 4: Boleto CNAB 240/400 (configuração bancária, Gerar Remessa `.REM`, Importar Retorno `.RET`, fluxo `AGUARDANDO_REGISTRO` → `REGISTRADO / AUTORIZADO PELO BANCO` travando envio antes de autorizar + Webhook)
+  - Correção 5: CT-e em 2 abas (Aba 1 Emitir CT-e + Aba 2 SPED / Importar, Comparar, Corrigir, Gerar Corrigido + vínculo automático no Portal do Contador) + seed 2 CT-e e 1 SPED
 
 ## Onde parei
-- **Última entrega concluída:** Etapa 4 — Dashboard com cards de Boletos + Atalhos Rápidos, telas reais para Commerce/Marketplaces/Operação/Financeiro (incluindo conciliação CSV/OFX, Curva ABC, DRE e Fluxo de Caixa) e script de seed idempotente `apps/api-js/scripts/seed-demo-v2.js` executado em `ns_fiscal_test` (99/99 testes passando, 0 erros de build).
-- **Próximo passo exato:** Subir em homologação/produção com credenciais reais (SEFAZ A1, banco remoto via `prisma migrate deploy`, provedor real de boleto/e-mail/WhatsApp e OAuth de marketplaces).
+- **Última entrega concluída:** Bloco V3-A (Correções 1, 2 e 3):
+  - **Botões de Clientes corrigidos:** Buscar Dados (CNPJ reutilizando API existente / CPF / ViaCEP), Corrigir Dados (validação + formatação + resumo), Salvar / Salvar mesmo assim, Novo, Editar, Excluir, Enviar Nota, Enviar Boleto, Voltar com confirmação — todos testados.
+  - **Produtos / Layout:** `<TabelaAcoes>` reutilizável (32x32, `w-[168px]`, mobile 3 pontinhos) sem botões soltos ao lado do nome.
+  - **Emitir NF-e:** `<NotaInfoStickyCard>` fixo no topo com Modelo, Série, Número, Operação, Finalidade, Ambiente, Status (8 estados), Protocolo/Chave + Linha do Tempo + colunas Modelo e Status na lista.
+- **Próximo passo exato:** Implementar e validar Correções 4 (CNAB 240/400 + Autorização) e 5 (CT-e + SPED Importar/Corrigir) + seed 2 CT-e / 1 SPED, fazer merge na `master` e reiniciar `doxnira-api` e `doxnira-web`.
 
-## O que falta fazer
+## O que falta fazer (V3 — 5 Correções Prioritárias)
+- [x] **Trava 1:** Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)
+- [x] **Correção 1:** Cadastro de Clientes — auditar e implementar Buscar Dados (CNPJ reutilizando API existente / CPF / ViaCEP), Corrigir Dados, Novo, Editar, Excluir, Enviar Nota/Boleto, Voltar com aviso
+- [x] **Correção 2:** Cadastro de Produtos — layout padronizado + componente reutilizável `<TabelaAcoes>` (sem botão solto ao lado do nome, 32x32, mobile 3 pontinhos)
+- [x] **Correção 3:** Emitir Nota Fiscal — Card fixo no topo (Modelo, Série, Número, Operação, Finalidade, Ambiente, Status 8 estados, Chave/Protocolo + Linha do Tempo) + colunas Modelo/Status na lista
+- [ ] **Correção 4:** Boleto CNAB 240/400 — Config bancária, Gerar Remessa `.REM`, Importar Retorno `.RET`, fluxo `AGUARDANDO_REGISTRO` → `REGISTRADO / AUTORIZADO PELO BANCO` (travando envio antes de autorizar) + Webhook
+- [ ] **Correção 5:** CT-e + SPED — 2 abas (`/cte`: Emitir CT-e + SPED Importar/Comparar/Corrigir/Gerar Corrigido + vínculo no Portal do Contador) + seed 2 CT-e e 1 SPED de exemplo
+
+## O que já foi concluído no V2 (na `master` `91f61e1`)
 - [x] **Trava 1:** Verificar Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)
 - [x] **Etapa 1:** Finalizar Inteligência (5 páginas) + FiscalAI conectado à API + testes + merge `master`
 - [x] **Etapa 2 (Prioritária):** Módulo **NF-e + Boleto + Webhook + Alerta** ponta a ponta:

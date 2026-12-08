@@ -31,13 +31,19 @@ import {
   RefreshCw,
   ScanSearch,
   Pencil,
+  Sparkles,
+  Receipt,
+  Plus,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { useConfirmDialog } from "@/components/providers/confirm-dialog-provider";
 import { notify } from "@/components/toast-viewport";
+import { lookupCnpj } from "@/lib/services/cnpj-service";
 import { buscarCnpj,
   buscarCpf,
   createClient,
@@ -46,7 +52,7 @@ import { buscarCnpj,
   lookupViaCep,
   validarSintegra,
   getClient, } from "@/lib/services/cliente-service";
-import { normalizeCnpj, normalizeCpf, maskCnpj, maskCpf, cn, formatPhone } from "@/lib/utils";
+import { normalizeCnpj, normalizeCpf, isValidCnpj, isValidCpf, maskCnpj, maskCpf, maskCep, cn, formatPhone } from "@/lib/utils";
 import type {
   IntelligentClient,
   ClientLookupResult,
@@ -373,6 +379,7 @@ export function IntelligentClientView({
   onBack,
 }: IntelligentClientViewProps) {
   const router = useRouter();
+  const { confirm } = useConfirmDialog();
   const [tab, setTab] = useState<"PJ" | "PF">("PJ");
   const [docValue, setDocValue] = useState("");
   const [form, setForm] = useState<Partial<IntelligentClient>>({ tipoPessoa: "PJ" });
@@ -390,6 +397,20 @@ export function IntelligentClientView({
   const postSaveActionRef = useRef<"detail" | "nfe" | "nfse">("detail");
   const [loadingClient, setLoadingClient] = useState(false);
   const [clientLoadError, setClientLoadError] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [validationBanner, setValidationBanner] = useState<{
+    summary: string;
+    missingLabels: string[];
+    errorLabels: string[];
+    correctedLabels: string[];
+    passed: boolean;
+  } | null>(null);
+  const [validationChecked, setValidationChecked] = useState(false);
+  const [forceSaveOpen, setForceSaveOpen] = useState(false);
+  const [forceSaveReason, setForceSaveReason] = useState("");
+  const [sendDocModalOpen, setSendDocModalOpen] = useState(false);
+  const [sendDocMode, setSendDocMode] = useState<"nota" | "boleto">("nota");
 
   const resolvedMode = viewModeProp ?? (clientId ? "edit" : "create");
   const isReadOnly = resolvedMode === "view";
@@ -506,6 +527,13 @@ export function IntelligentClientView({
       scheduleValidation(updated);
       return updated;
     });
+    setIsDirty(true);
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
     setAutoFilled((prev) => {
       const next = { ...prev };
       delete next[field];
@@ -542,15 +570,74 @@ export function IntelligentClientView({
   ];
 
   const lookupMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (): Promise<ClientLookupResult> => {
       if (tab === "PJ") {
         const raw = normalizeCnpj(docValue);
-        if (raw.length !== 14) throw new Error("CNPJ inválido");
-        return buscarCnpj(raw);
+        if (!isValidCnpj(raw)) {
+          throw new Error("CNPJ inválido. Verifique os 14 dígitos.");
+        }
+        // TRAVA 1: Reutiliza lookupCnpj do Cadastro Fiscal sem modificar o serviço,
+        // complementando com buscarCnpj para dados completos de endereço/contato.
+        const [fiscalLookup, clientLookup] = await Promise.allSettled([
+          lookupCnpj(raw),
+          buscarCnpj(raw),
+        ]);
+
+        const fiscalData = fiscalLookup.status === "fulfilled" ? fiscalLookup.value : null;
+        const clientData = clientLookup.status === "fulfilled" ? clientLookup.value : null;
+
+        if (!fiscalData && !clientData) {
+          throw new Error("CNPJ/CPF/CEP não encontrado. Verifique e preencha manualmente.");
+        }
+
+        const emp = fiscalData?.empresa;
+        const ie = fiscalData?.inscricaoEstadual;
+        const fis = fiscalData?.fiscal;
+
+        return {
+          ...(clientData ?? ({} as ClientLookupResult)),
+          success: true,
+          tipoPessoa: "PJ",
+          cnpj: clientData?.cnpj || emp?.cnpj || raw,
+          razaoSocial: clientData?.razaoSocial || emp?.razaoSocial || null,
+          nomeFantasia: clientData?.nomeFantasia || emp?.nomeFantasia || null,
+          inscricaoEstadual: clientData?.inscricaoEstadual || ie?.numeroFormatado || ie?.numero || null,
+          cnae: clientData?.cnae || emp?.cnaePrincipal?.codigoFormatado || emp?.cnaePrincipal?.codigo || null,
+          atividadeEconomica: clientData?.atividadeEconomica || emp?.cnaePrincipal?.descricao || null,
+          situacaoCadastral: clientData?.situacaoCadastral || ie?.situacao || null,
+          cidade: clientData?.cidade || emp?.cidade || null,
+          uf: clientData?.uf || emp?.uf || null,
+          regimeTributario:
+            clientData?.regimeTributario ||
+            (fis?.regimeTributario === "SIMPLES_NACIONAL"
+              ? "Simples Nacional"
+              : fis?.regimeTributario === "MEI"
+                ? "MEI"
+                : fis?.regimeTributario === "LUCRO_PRESUMIDO"
+                  ? "Lucro Presumido"
+                  : fis?.regimeTributario === "LUCRO_REAL"
+                    ? "Lucro Real"
+                    : null),
+          contribuinteIcms:
+            clientData?.contribuinteIcms ??
+            (fis?.contribuinteICMS === "ATIVO" ? true : fis?.contribuinteICMS === "NAO_CONTRIBUINTE" ? false : null),
+        } as ClientLookupResult;
       }
+
       const raw = normalizeCpf(docValue);
-      if (raw.length !== 11) throw new Error("CPF inválido");
-      return buscarCpf(raw);
+      if (!isValidCpf(raw)) {
+        throw new Error("CPF inválido. Verifique os 11 dígitos.");
+      }
+      try {
+        return await buscarCpf(raw);
+      } catch {
+        return {
+          success: true,
+          tipoPessoa: "PF",
+          cpf: raw,
+          nome: null,
+        } as ClientLookupResult;
+      }
     },
     onMutate: () => {
       const docDigit = tab === "PJ" ? normalizeCnpj(docValue) : normalizeCpf(docValue);
@@ -566,6 +653,8 @@ export function IntelligentClientView({
       setClientIssues({ pendencias: [], alertas: [], dicas: [] });
       setFiscalAi(null);
       setScore(null);
+      setFieldErrors({});
+      setValidationBanner(null);
     },
     onSuccess: (data: ClientLookupResult) => {
       const filled: string[] = [];
@@ -683,12 +772,35 @@ export function IntelligentClientView({
         return merged;
       });
       markAutoFilled(filled);
+      setIsDirty(true);
       const mergedData = { ...form, ...updates };
       scheduleValidation(mergedData);
-      notify({ title: "Dados encontrados", description: `${filled.length} campos preenchidos automaticamente`, tone: "success" });
+      if (tab === "PF") {
+        notify({
+          title: "CPF validado",
+          description: "Preencha os dados do cliente e use a busca de CEP para completar o endereço.",
+          tone: "success",
+        });
+      } else {
+        notify({
+          title: "Dados encontrados e preenchidos.",
+          description: `${filled.length} campo(s) preenchido(s) automaticamente.`,
+          tone: "success",
+        });
+      }
     },
-    onError: (err: Error) => {
-      notify({ title: "Erro na busca", description: err.message, tone: "error" });
+    onError: () => {
+      // Não trava a tela: preserva o documento no formulário para preenchimento manual
+      const docDigit = tab === "PJ" ? normalizeCnpj(docValue) : normalizeCpf(docValue);
+      setForm((prev) => ({
+        ...prev,
+        tipoPessoa: tab,
+        ...(tab === "PJ" ? { cnpj: docDigit || prev.cnpj } : { cpf: docDigit || prev.cpf }),
+      }));
+      notify({
+        title: "CNPJ/CPF/CEP não encontrado. Verifique e preencha manualmente.",
+        tone: "error",
+      });
     },
   });
 
@@ -699,7 +811,10 @@ export function IntelligentClientView({
       return createClient(payload);
     },
     onSuccess: (savedClient) => {
-      notify({ title: clientId ? "Cliente atualizado com sucesso" : "Cliente salvo com sucesso", tone: "success" });
+      setIsDirty(false);
+      setForceSaveOpen(false);
+      setForceSaveReason("");
+      notify({ title: "Cliente salvo com sucesso", tone: "success" });
       const action = postSaveActionRef.current;
       postSaveActionRef.current = "detail";
       setTimeout(() => {
@@ -711,7 +826,7 @@ export function IntelligentClientView({
           router.push(`${basePath}/${savedClient.id}`);
         }
         router.refresh();
-      }, 600);
+      }, 450);
     },
     onError: (err: unknown) => {
       if (err instanceof ApiError) {
@@ -726,9 +841,293 @@ export function IntelligentClientView({
     },
   });
 
+  const runValidateAndFix = useCallback((silent = false) => {
+    const current = { ...formRef.current };
+    const correctedLabels: string[] = [];
+    const errors: Record<string, string> = {};
+    const missingLabels: string[] = [];
+    const errorLabels: string[] = [];
+
+    // Sincronizar documento digitado no topo se o form ainda não tiver
+    if (tab === "PJ" && !current.cnpj && docValue) {
+      current.cnpj = normalizeCnpj(docValue);
+    }
+    if (tab === "PF" && !current.cpf && docValue) {
+      current.cpf = normalizeCpf(docValue);
+    }
+
+    // 1. CPF / CNPJ
+    if (tab === "PJ") {
+      const rawCnpj = normalizeCnpj(current.cnpj ?? "");
+      if (!rawCnpj) {
+        errors.cnpj = "CNPJ obrigatório";
+        missingLabels.push("CNPJ");
+      } else if (!isValidCnpj(rawCnpj)) {
+        errors.cnpj = "CNPJ inválido";
+        errorLabels.push("CNPJ inválido");
+      } else {
+        const formatted = maskCnpj(rawCnpj);
+        if (current.cnpj !== rawCnpj) {
+          current.cnpj = rawCnpj;
+          correctedLabels.push("CNPJ");
+        }
+        if (docValue !== formatted) setDocValue(formatted);
+      }
+
+      if (!String(current.razaoSocial ?? "").trim()) {
+        errors.razaoSocial = "Razão Social obrigatória";
+        missingLabels.push("Razão Social");
+      } else if (current.razaoSocial !== String(current.razaoSocial).trim()) {
+        current.razaoSocial = String(current.razaoSocial).trim();
+        correctedLabels.push("Razão Social");
+      }
+
+      if (!String(current.logradouro ?? "").trim()) {
+        errors.logradouro = "Logradouro obrigatório";
+        missingLabels.push("Logradouro");
+      }
+      if (!String(current.municipio ?? "").trim()) {
+        errors.municipio = "Cidade obrigatória";
+        missingLabels.push("Cidade");
+      }
+      if (!String(current.uf ?? "").trim()) {
+        errors.uf = "UF obrigatória";
+        missingLabels.push("UF");
+      } else {
+        const ufNorm = String(current.uf).trim().toUpperCase().slice(0, 2);
+        if (ufNorm !== current.uf) {
+          current.uf = ufNorm;
+          correctedLabels.push("UF");
+        }
+        if (!/^[A-Z]{2}$/.test(ufNorm)) {
+          errors.uf = "UF inválida";
+          errorLabels.push("UF inválida");
+        }
+      }
+
+      // IE
+      if (current.inscricaoEstadual) {
+        const ieRaw = String(current.inscricaoEstadual).trim().toUpperCase();
+        const ieClean = ieRaw === "ISENTO" ? "ISENTO" : ieRaw.replace(/\D/g, "");
+        if (ieClean !== current.inscricaoEstadual) {
+          current.inscricaoEstadual = ieClean;
+          correctedLabels.push("IE");
+        }
+        if (ieClean && ieClean !== "ISENTO" && (ieClean.length < 2 || ieClean.length > 14)) {
+          errors.inscricaoEstadual = "IE inválida";
+          errorLabels.push("IE inválida");
+        }
+      }
+    } else {
+      const rawCpf = normalizeCpf(current.cpf ?? "");
+      if (!rawCpf) {
+        errors.cpf = "CPF obrigatório";
+        missingLabels.push("CPF");
+      } else if (!isValidCpf(rawCpf)) {
+        errors.cpf = "CPF inválido";
+        errorLabels.push("CPF inválido");
+      } else {
+        const formatted = maskCpf(rawCpf);
+        if (current.cpf !== rawCpf) {
+          current.cpf = rawCpf;
+          correctedLabels.push("CPF");
+        }
+        if (docValue !== formatted) setDocValue(formatted);
+      }
+
+      if (!String(current.nome ?? "").trim()) {
+        errors.nome = "Nome completo obrigatório";
+        missingLabels.push("Nome");
+      } else if (current.nome !== String(current.nome).trim()) {
+        current.nome = String(current.nome).trim();
+        correctedLabels.push("Nome");
+      }
+
+      if (current.uf) {
+        const ufNorm = String(current.uf).trim().toUpperCase().slice(0, 2);
+        if (ufNorm !== current.uf) {
+          current.uf = ufNorm;
+          correctedLabels.push("UF");
+        }
+      }
+    }
+
+    // 2. CEP (00000-000)
+    if (current.cep) {
+      const cepDigits = String(current.cep).replace(/\D/g, "");
+      if (cepDigits.length === 8) {
+        const formattedCep = maskCep(cepDigits);
+        if (current.cep !== formattedCep) {
+          current.cep = formattedCep;
+          correctedLabels.push("CEP");
+        }
+      } else if (cepDigits.length > 0) {
+        errors.cep = "CEP deve ter 8 dígitos";
+        errorLabels.push("CEP inválido");
+      }
+    }
+
+    // 3. Telefone ((00) 00000-0000)
+    if (current.telefone) {
+      const telDigits = String(current.telefone).replace(/\D/g, "");
+      if (telDigits.length === 10 || telDigits.length === 11) {
+        const formattedTel = formatPhone(telDigits);
+        if (current.telefone !== formattedTel) {
+          current.telefone = formattedTel;
+          correctedLabels.push("Telefone");
+        }
+      } else if (telDigits.length > 0) {
+        errors.telefone = "Telefone inválido (informe DDD + número)";
+        errorLabels.push("Telefone inválido");
+      }
+    }
+
+    // 4. WhatsApp
+    if (current.whatsapp) {
+      const waDigits = String(current.whatsapp).replace(/\D/g, "");
+      if (waDigits.length === 10 || waDigits.length === 11) {
+        const formattedWa = formatPhone(waDigits);
+        if (current.whatsapp !== formattedWa) {
+          current.whatsapp = formattedWa;
+          correctedLabels.push("WhatsApp");
+        }
+      }
+    }
+
+    // 5. E-mail
+    if (current.email) {
+      const emailClean = String(current.email).trim().toLowerCase();
+      if (emailClean !== current.email) {
+        current.email = emailClean;
+        correctedLabels.push("E-mail");
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean)) {
+        errors.email = "E-mail inválido";
+        errorLabels.push("E-mail inválido");
+      }
+    }
+
+    setForm(current);
+    formRef.current = current;
+    setFieldErrors(errors);
+    setValidationChecked(true);
+    recalcIssues(current);
+
+    const totalErrors = missingLabels.length + errorLabels.length;
+    const parts: string[] = [];
+    if (correctedLabels.length > 0) {
+      parts.push(`${correctedLabels.length} campo(s) corrigido(s): ${correctedLabels.join(", ")}.`);
+    }
+    if (missingLabels.length > 0) {
+      parts.push(`Faltam: ${missingLabels.join(", ")}.`);
+    }
+    if (errorLabels.length > 0) {
+      parts.push(`${errorLabels.length} erro(s): ${errorLabels.join(", ")}.`);
+    }
+    if (parts.length === 0) {
+      parts.push("Todos os campos validados com sucesso.");
+    }
+    const summary = parts.join(" ");
+    setValidationBanner({
+      summary,
+      missingLabels,
+      errorLabels,
+      correctedLabels,
+      passed: totalErrors === 0,
+    });
+
+    if (!silent) {
+      notify({
+        title: totalErrors === 0 ? "Validação concluída" : "Validação encontrou pendências",
+        description: summary,
+        tone: totalErrors === 0 ? "success" : "error",
+      });
+    }
+
+    return { passed: totalErrors === 0, errors, summary };
+  }, [docValue, recalcIssues, tab]);
+
   function saveWithAction(action: "detail" | "nfe" | "nfse" = "detail") {
+    const check = runValidateAndFix(true);
+    if (!check.passed) {
+      notify({
+        title: "Corrija os campos obrigatórios antes de salvar",
+        description: check.summary,
+        tone: "error",
+      });
+      return;
+    }
     postSaveActionRef.current = action;
     saveMutation.mutate();
+  }
+
+  function confirmForceSave() {
+    const reason = forceSaveReason.trim();
+    if (!reason) {
+      notify({ title: "Informe o motivo para salvar com pendências.", tone: "error" });
+      return;
+    }
+    const currentObs = formRef.current.observacoes ? `${formRef.current.observacoes}\n` : "";
+    const nextForm: Partial<IntelligentClient> = {
+      ...formRef.current,
+      observacoes: `${currentObs}[Salvo com pendências] ${reason}`.trim(),
+      historicoJson: addHistorico(formRef.current.historicoJson ?? null, [
+        {
+          quem: "Usuário",
+          campo: "Validação",
+          valorAnterior: "Com pendências",
+          valorNovo: `Salvo mesmo assim: ${reason}`,
+          origem: "USUARIO",
+        },
+      ]),
+    };
+    setForm(nextForm);
+    formRef.current = nextForm;
+    postSaveActionRef.current = "detail";
+    saveMutation.mutate();
+  }
+
+  async function handleBackOrCancel() {
+    if (isDirty && !isReadOnly) {
+      const discard = await confirm({
+        title: "Deseja descartar alterações?",
+        description: "Existem alterações não salvas neste cadastro. Se sair agora, elas serão perdidas.",
+        confirmLabel: "Descartar alterações",
+        cancelLabel: "Continuar editando",
+        tone: "danger",
+      });
+      if (!discard) return;
+    }
+    if (onBack) {
+      onBack();
+    } else {
+      router.push(basePath);
+    }
+  }
+
+  async function handleNewClient() {
+    if (isDirty && !isReadOnly) {
+      const discard = await confirm({
+        title: "Deseja descartar alterações?",
+        description: "Limpar o formulário atual e iniciar um novo cadastro?",
+        confirmLabel: "Limpar e criar novo",
+        tone: "danger",
+      });
+      if (!discard) return;
+    }
+    if (clientId) {
+      router.push(`${basePath}/new`);
+      return;
+    }
+    setDocValue("");
+    setForm({ tipoPessoa: tab });
+    setAutoFilled({});
+    setManualEdited(new Set());
+    setFieldErrors({});
+    setValidationBanner(null);
+    setValidationChecked(false);
+    setIsDirty(false);
+    notify({ title: "Formulário limpo para novo cliente", tone: "info" });
   }
 
   const sintegraMutation = useMutation({
@@ -798,47 +1197,50 @@ export function IntelligentClientView({
     mutationFn: async () => {
       const cep = String(form.cep ?? "").replace(/\D/g, "");
       if (cep.length !== 8) throw new Error("CEP inválido ou não informado");
-      return lookupViaCep(cep);
+      const res = await lookupViaCep(cep);
+      if (!res) throw new Error("CNPJ/CPF/CEP não encontrado. Verifique e preencha manualmente.");
+      return res;
     },
     onSuccess: (data) => {
-      if (!data) {
-        notify({ title: "CEP não encontrado", tone: "error" });
-        return;
-      }
-      const updates: Partial<IntelligentClient> = {};
+      const updates: Partial<IntelligentClient> = {
+        cep: maskCep(data.cep),
+      };
       const histEntries: Omit<HistoricoEntry, "quando">[] = [];
-      const setIfEmpty = (field: keyof IntelligentClient, value: unknown, label: string) => {
+      const setField = (field: keyof IntelligentClient, value: unknown, label: string) => {
         if (value == null || value === "") return;
-        if (manualEditedRef.current.has(field)) return;
-        const prev = form[field];
-        if (prev != null && prev !== "") return;
+        const prev = formRef.current[field];
         (updates as Record<string, unknown>)[field] = value;
         if (prev !== value) {
-          histEntries.push({ quem: "FiscalAI", campo: label, valorAnterior: prev != null ? String(prev) : null, valorNovo: String(value), origem: "FISCAL_AI" });
+          histEntries.push({ quem: "ViaCEP", campo: label, valorAnterior: prev != null ? String(prev) : null, valorNovo: String(value), origem: "INTEGRACAO" });
         }
       };
-      setIfEmpty("logradouro", data.logradouro, "Logradouro");
-      setIfEmpty("bairro", data.bairro, "Bairro");
-      setIfEmpty("complemento", data.complemento, "Complemento");
-      setIfEmpty("municipio", data.cidade, "Município");
-      setIfEmpty("uf", data.uf, "UF");
-      setIfEmpty("codigoIbge", data.codigoIbge, "Código IBGE");
+      setField("logradouro", data.logradouro, "Logradouro");
+      setField("bairro", data.bairro, "Bairro");
+      setField("complemento", data.complemento, "Complemento");
+      setField("municipio", data.cidade, "Município");
+      setField("uf", data.uf, "UF");
+      setField("codigoIbge", data.codigoIbge, "Código IBGE");
 
-      if (Object.keys(updates).length > 0) {
-        setForm((prev) => {
-          const merged = { ...prev, ...updates };
-          merged.historicoJson = addHistorico(prev.historicoJson ?? null, histEntries);
-          return merged;
-        });
-        markAutoFilled(Object.keys(updates));
-        notify({ title: "Endereço completado", description: `${Object.keys(updates).length} campos preenchidos via ViaCEP`, tone: "success" });
-      } else {
-        notify({ title: "Endereço já completo", description: "Nenhum campo vazio para preencher", tone: "success" });
-      }
+      setForm((prev) => {
+        const merged = { ...prev, ...updates };
+        merged.historicoJson = addHistorico(prev.historicoJson ?? null, histEntries);
+        return merged;
+      });
+      setIsDirty(true);
+      markAutoFilled(Object.keys(updates));
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next.cep;
+        delete next.logradouro;
+        delete next.municipio;
+        delete next.uf;
+        return next;
+      });
+      notify({ title: "Dados encontrados e preenchidos.", description: "Endereço preenchido via ViaCEP.", tone: "success" });
       recalcIssues({ ...formRef.current, ...updates });
     },
-    onError: (err: Error) => {
-      notify({ title: "Erro ao buscar CEP", description: err.message, tone: "error" });
+    onError: () => {
+      notify({ title: "CNPJ/CPF/CEP não encontrado. Verifique e preencha manualmente.", tone: "error" });
     },
   });
 
@@ -944,7 +1346,8 @@ export function IntelligentClientView({
   };
 
   const maskedDocument = tab === "PJ" ? maskCnpj(normalizeCnpj(docValue)) : maskCpf(normalizeCpf(docValue));
-  const hasLookup = !!(form.cnpj || form.cpf);
+  const hasLookup = true;
+  const hasValidationErrors = Object.keys(fieldErrors).length > 0;
   const dedupIssues = <T extends SmartError>(base: T[], extra: T[]): T[] => {
     const seenIds = new Set(base.map((e) => e.id));
     const seenFields = new Set(base.map((e) => `${e.tipo}_${e.campo}`));
@@ -1084,13 +1487,50 @@ export function IntelligentClientView({
   );
 
   const greenRing = (field: string) =>
-    autoFilled[field] ? "ring-2 ring-emerald-300 ring-offset-1" : "";
+    fieldErrors[field]
+      ? "border-red-500 ring-2 ring-red-200 ring-offset-1"
+      : autoFilled[field]
+        ? "ring-2 ring-emerald-300 ring-offset-1"
+        : "";
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-6 px-4 py-4 sm:px-6 lg:px-8">
-      <button type="button" onClick={onBack ?? (() => router.push(basePath))} className="flex items-center gap-2 text-sm text-subtle hover:text-ink transition">
-        <ArrowLeft className="h-4 w-4" /> Voltar para lista
-      </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button type="button" onClick={handleBackOrCancel} className="flex items-center gap-2 text-sm text-subtle hover:text-ink transition">
+          <ArrowLeft className="h-4 w-4" /> Voltar para lista
+        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!isReadOnly && (
+            <Button variant="outline" size="sm" onClick={handleNewClient}>
+              <Plus className="h-4 w-4" /> Novo Cliente
+            </Button>
+          )}
+          {clientId && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSendDocMode("nota");
+                  setSendDocModalOpen(true);
+                }}
+              >
+                <Send className="h-4 w-4" /> Enviar Nota
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSendDocMode("boleto");
+                  setSendDocModalOpen(true);
+                }}
+              >
+                <Receipt className="h-4 w-4" /> Enviar Boleto
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
 
       {loadingClient && (
         <Card className="p-12 text-center">
@@ -1139,15 +1579,25 @@ export function IntelligentClientView({
               />
             </div>
             {!isReadOnly && (
-            <Button
-              variant="lime"
-              onClick={() => lookupMutation.mutate()}
-              disabled={lookupMutation.isPending || !docValue}
-              className="h-12 px-6 whitespace-nowrap"
-            >
-              {lookupMutation.isPending ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Search className="h-4 w-4 shrink-0" />}
-              Buscar Dados
-            </Button>
+              <div className="flex flex-wrap items-end gap-2">
+                <Button
+                  variant="lime"
+                  onClick={() => lookupMutation.mutate()}
+                  disabled={lookupMutation.isPending || !docValue}
+                  className="h-12 px-5 whitespace-nowrap"
+                >
+                  {lookupMutation.isPending ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Search className="h-4 w-4 shrink-0" />}
+                  {lookupMutation.isPending ? "Buscando..." : "Buscar Dados"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => runValidateAndFix(false)}
+                  className="h-12 px-5 whitespace-nowrap bg-white"
+                >
+                  <Sparkles className="h-4 w-4 shrink-0" />
+                  Validar e Corrigir
+                </Button>
+              </div>
             )}
             {isReadOnly && (
             <Badge variant="outline" className="h-12 px-4 text-sm">Modo visualização</Badge>
@@ -1155,6 +1605,45 @@ export function IntelligentClientView({
           </div>
         </div>
       </Card>
+      )}
+
+      {!loadingClient && !clientLoadError && validationBanner && (
+        <div
+          className={cn(
+            "rounded-2xl border px-4 py-3 text-sm font-medium flex flex-wrap items-center justify-between gap-3",
+            validationBanner.passed
+              ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+              : "border-red-300 bg-red-50 text-red-900",
+          )}
+        >
+          <div className="flex items-start gap-2.5">
+            {validationBanner.passed ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+            )}
+            <div>
+              <p className="font-bold">
+                {validationBanner.passed
+                  ? "Cadastro validado e pronto para salvar"
+                  : validationBanner.missingLabels.length > 0
+                    ? `Faltam: ${validationBanner.missingLabels.join(", ")}`
+                    : "Erros de validação encontrados"}
+              </p>
+              <p className="text-xs opacity-90">{validationBanner.summary}</p>
+            </div>
+          </div>
+          {!validationBanner.passed && !isReadOnly && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-red-300 bg-white text-red-700 hover:bg-red-100"
+              onClick={() => setForceSaveOpen(true)}
+            >
+              Salvar mesmo assim
+            </Button>
+          )}
+        </div>
       )}
 
       {!loadingClient && !clientLoadError && hasLookup && (
@@ -1474,7 +1963,33 @@ export function IntelligentClientView({
                 <Card className="p-6 space-y-6">
                   <h2 className="text-base font-extrabold text-ink">Endereço</h2>
                   <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    <Input label="CEP" value={form.cep ?? ""} onChange={onChange("cep")} disabled={isReadOnly} className={greenRing("cep")} />
+                    <div className="flex items-end gap-2">
+                      <div className="flex-1">
+                        <Input label="CEP" value={form.cep ?? ""} onChange={onChange("cep")} placeholder="00000-000" disabled={isReadOnly} className={greenRing("cep")} />
+                      </div>
+                      {!isReadOnly && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => enderecoMutation.mutate()}
+                          disabled={enderecoMutation.isPending || String(form.cep ?? "").replace(/\D/g, "").length !== 8}
+                          className="h-11 shrink-0 whitespace-nowrap"
+                          title="Buscar endereço pelo CEP via ViaCEP"
+                        >
+                          {enderecoMutation.isPending ? (
+                            <>
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              Buscando...
+                            </>
+                          ) : (
+                            <>
+                              <Search className="h-4 w-4" />
+                              Buscar CEP
+                            </>
+                          )}
+                        </Button>
+                      )}
+                    </div>
                     <Input label="Logradouro" value={form.logradouro ?? ""} onChange={onChange("logradouro")} disabled={isReadOnly} className={cn("lg:col-span-2", greenRing("logradouro"))} />
                     <Input label="Número" value={form.numero ?? ""} onChange={onChange("numero")} disabled={isReadOnly} className={greenRing("numero")} />
                     <Input label="Complemento" value={form.complemento ?? ""} onChange={onChange("complemento")} disabled={isReadOnly} className={greenRing("complemento")} />
@@ -1722,13 +2237,29 @@ export function IntelligentClientView({
             ) : (
               <>
                 <Button
+                  variant="outline"
+                  onClick={() => runValidateAndFix(false)}
+                >
+                  <Sparkles className="h-4 w-4" /> Corrigir Dados
+                </Button>
+                <Button
                   variant="lime"
                   onClick={() => saveWithAction()}
-                  disabled={saveMutation.isPending}
+                  disabled={saveMutation.isPending || (validationChecked && hasValidationErrors)}
                 >
                   {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  Salvar
+                  {saveMutation.isPending ? "Salvando..." : "Salvar"}
                 </Button>
+                {validationChecked && hasValidationErrors && (
+                  <Button
+                    variant="outline"
+                    className="border-amber-300 text-amber-800 hover:bg-amber-50"
+                    onClick={() => setForceSaveOpen(true)}
+                    disabled={saveMutation.isPending}
+                  >
+                    Salvar mesmo assim
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -1749,17 +2280,9 @@ export function IntelligentClientView({
                 </Button>
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    setForm((f) => ({
-                      ...f,
-                      historicoJson: addHistorico(f.historicoJson ?? null, [
-                        { quem: "Usuário", campo: "Contador", valorAnterior: null, valorNovo: "Enviado ao contador", origem: "USUARIO" },
-                      ]),
-                    }));
-                    notify({ title: "Dados enviados ao contador", tone: "success" });
-                  }}
+                  onClick={handleBackOrCancel}
                 >
-                  <Send className="h-4 w-4" /> Enviar ao Contador
+                  Cancelar
                 </Button>
                 <Button variant="ghost" onClick={() => setActiveTab("historico")}>
                   <History className="h-4 w-4" /> Ver Histórico
@@ -1769,6 +2292,92 @@ export function IntelligentClientView({
           </div>
         </Card>
       )}
+
+      <Dialog open={forceSaveOpen} onOpenChange={setForceSaveOpen}>
+        <DialogContent>
+          <DialogTitle>Salvar mesmo com pendências?</DialogTitle>
+          <DialogDescription>
+            Existem campos com erro ou faltantes ({validationBanner?.summary}). Informe o motivo para registrar no histórico e salvar mesmo assim.
+          </DialogDescription>
+          <div className="mt-4">
+            <Input
+              label="Motivo"
+              value={forceSaveReason}
+              onChange={(e) => setForceSaveReason(e.target.value)}
+              placeholder="Ex.: Cliente enviará o endereço completo posteriormente"
+            />
+          </div>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setForceSaveOpen(false)}>Voltar e corrigir</Button>
+            <Button variant="lime" onClick={confirmForceSave} disabled={saveMutation.isPending || !forceSaveReason.trim()}>
+              {saveMutation.isPending ? "Salvando..." : "Confirmar e salvar"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={sendDocModalOpen} onOpenChange={setSendDocModalOpen}>
+        <DialogContent>
+          <DialogTitle>
+            {sendDocMode === "boleto" ? "Enviar / Gerenciar Boleto" : "Emitir e Enviar Nota Fiscal"}
+          </DialogTitle>
+          <DialogDescription>
+            Escolha o fluxo fiscal para <strong className="text-ink">{form.razaoSocial || form.nome || "este cliente"}</strong>.
+          </DialogDescription>
+          <div className="mt-4 space-y-2.5">
+            {sendDocMode === "nota" ? (
+              <>
+                <Button
+                  variant="lime"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    setSendDocModalOpen(false);
+                    if (clientId) router.push(`/emitir-nota?customerId=${encodeURIComponent(clientId)}`);
+                  }}
+                >
+                  <Zap className="h-4 w-4" /> Emitir NF-e / NFC-e
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    setSendDocModalOpen(false);
+                    if (clientId) router.push(`/nfse-national?customerId=${encodeURIComponent(clientId)}`);
+                  }}
+                >
+                  <FileText className="h-4 w-4" /> Emitir NFS-e
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="lime"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    setSendDocModalOpen(false);
+                    if (clientId) router.push(`/boletos?customerId=${encodeURIComponent(clientId)}`);
+                  }}
+                >
+                  <Receipt className="h-4 w-4" /> Abrir Central de Boletos
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    setSendDocModalOpen(false);
+                    if (clientId) router.push(`/emitir-nota?customerId=${encodeURIComponent(clientId)}`);
+                  }}
+                >
+                  <Zap className="h-4 w-4" /> Emitir NF-e com boleto
+                </Button>
+              </>
+            )}
+          </div>
+          <div className="mt-5 flex justify-end">
+            <Button variant="ghost" onClick={() => setSendDocModalOpen(false)}>Fechar</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

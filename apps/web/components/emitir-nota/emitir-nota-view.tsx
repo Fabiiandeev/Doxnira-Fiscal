@@ -4,6 +4,8 @@ import { type LucideIcon, AlertTriangle, ArrowLeft, ArrowRight, Ban, Calendar, C
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { useConfirmDialog } from "@/components/providers/confirm-dialog-provider";
+import { NotaInfoStickyCard } from "@/components/emitir-nota/nota-info-sticky-card";
 import { notify } from "@/components/toast-viewport";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -134,7 +136,7 @@ function validatePreventiveNote(form: NoteFormState, client: IntelligentClient |
       errors.push("Inscrição Estadual do destinatário deve conter apenas dígitos ou 'ISENTO'.");
     }
     const cep = onlyDigits(client.cep);
-    if (cep && cep.length !== 8) {
+    if (form.modelo === "55" && cep && cep.length !== 8) {
       errors.push("CEP do destinatário inválido (deve ter 8 dígitos).");
     }
   }
@@ -840,6 +842,7 @@ export function EmitirNotaView({
   initialProducts?: Product[];
 }) {
   const router = useRouter();
+  const { confirm } = useConfirmDialog();
   const [step, setStep] = useState<StepId>(1);
   const [note, setNote] = useState<NfeDocumentDetail | null>(() => initialNote);
   const [noteForm, setNoteForm] = useState<NoteFormState>(() => buildNoteForm(initialNote));
@@ -1233,6 +1236,16 @@ export function EmitirNotaView({
 
   async function handleTransmit() {
     if (!note) return;
+    if (note.ambiente === "1") {
+      const confirmed = await confirm({
+        title: "Emitir nota em AMBIENTE DE PRODUÇÃO?",
+        description: `Esta ${noteForm.modelo === "65" ? "NFC-e (modelo 65)" : "NF-e (modelo 55)"} será transmitida à SEFAZ em PRODUÇÃO com validade fiscal e jurídica oficial. Confirma a transmissão?`,
+        confirmLabel: "Confirmar e transmitir em Produção",
+        cancelLabel: "Revisar dados",
+        tone: "danger",
+      });
+      if (!confirmed) return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -1403,6 +1416,21 @@ export function EmitirNotaView({
     }
   }
 
+  async function handleFixAndResend() {
+    if (!note) return;
+    const validation = await handleAutoFix();
+    if (validation?.canTransmit) {
+      await handleTransmit();
+    } else {
+      setStep(7);
+      notify({
+        title: "Revise os campos pendentes",
+        description: "Ajuste as pendências na tela de Revisão e clique em Transmitir novamente.",
+        tone: "info",
+      });
+    }
+  }
+
   if (loading) {
     return (
       <div className="px-5 py-6 text-[13px] font-semibold text-[#334155]">
@@ -1421,6 +1449,27 @@ export function EmitirNotaView({
 
   return (
     <>
+      {note && (
+        <NotaInfoStickyCard
+          note={note}
+          modelo={noteForm.modelo}
+          tipoOperacao={noteForm.tipoOperacao}
+          finalidade={noteForm.finalidade}
+          onOpenDanfe={() => {
+            void openDanfeFromApi(note, "view").catch((err) => {
+              notify({
+                title: "DANFE indisponível",
+                description: err instanceof Error ? err.message : "Não foi possível abrir o DANFE.",
+                tone: "error",
+              });
+            });
+          }}
+          onFixAndResend={() => {
+            void handleFixAndResend();
+          }}
+          fixing={saving}
+        />
+      )}
       <div className="min-w-0 overflow-x-hidden border-b border-line bg-white px-4 py-3 md:px-5">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <Stepper current={step} onSelect={(id) => setStep(normalizeStep(id))} />
@@ -1830,7 +1879,10 @@ function DadosPage({
                   <Control value={note.horaSaida || ""} readOnly />
                 </Field>
                 <Field label="Tipo do Documento" required>
-                  <Control value="55 - NF-e" readOnly />
+                  <Control
+                    value={form.modelo === "65" ? "65 - NFC-e (Consumidor)" : "55 - NF-e (Eletrônica)"}
+                    readOnly
+                  />
                 </Field>
               </div>
             </Panel>
@@ -1871,7 +1923,7 @@ function DadosPage({
             </Panel>
 
             <Panel
-              title="Destinatario / Remetente"
+              title={form.modelo === "65" ? "Destinatario / Consumidor (opcional na NFC-e)" : "Destinatario / Remetente"}
               actions={
                 <>
                   <ActionButton icon={Search} onClick={onSearchClient}>Buscar Cliente</ActionButton>
@@ -1880,18 +1932,18 @@ function DadosPage({
               }
             >
               <div className="grid gap-3 md:grid-cols-[0.7fr_1.3fr]">
-                <Field label="Tipo de Pessoa" required>
+                <Field label="Tipo de Pessoa" required={form.modelo === "55"}>
                   <Segmented options={["Fisica", "Juridica"]} active={selectedClient?.tipoPessoa === "PF" ? "Fisica" : "Juridica"} />
                 </Field>
-                <Field label="Cliente" required>
+                <Field label="Cliente" required={form.modelo === "55"}>
                   <SelectControl value={form.destinatarioId} options={clientOptions} onChange={(value) => update("destinatarioId", value)} />
                 </Field>
               </div>
               <div className="mt-3 grid gap-3 md:grid-cols-2">
-                <Field label="CPF/CNPJ" required>
+                <Field label="CPF/CNPJ" required={form.modelo === "55"}>
                   <Control value={formatDocument(selectedClient?.cnpj || selectedClient?.cpf || note.destinatarioCnpj || note.destinatarioCpf)} readOnly />
                 </Field>
-                <Field label="Razao Social / Nome" required>
+                <Field label="Razao Social / Nome" required={form.modelo === "55"}>
                   <Control value={clientName(selectedClient) || note.destinatarioNome || ""} readOnly />
                 </Field>
                 <Field label="Inscricao Estadual">
@@ -1904,6 +1956,11 @@ function DadosPage({
                   <Control value={selectedClient?.uf || note.destinatarioUf || ""} readOnly />
                 </Field>
               </div>
+              {form.modelo === "65" && (
+                <p className="mt-2 text-[11px] font-medium text-[#475569]">
+                  NFC-e (modelo 65) não obriga endereço completo do destinatário. A identificação por CPF/CNPJ é opcional para vendas presenciais abaixo do limite estadual.
+                </p>
+              )}
             </Panel>
           </div>
 
@@ -1915,10 +1972,27 @@ function DadosPage({
                   options={modeloOptions}
                   onChange={(value) => {
                     const nextModelo = value === "65" ? "65" : "55";
-                    update("modelo", nextModelo);
-                    if (nextModelo === "65" && !["1", "4"].includes(form.indicadorPresenca)) {
-                      update("indicadorPresenca", "1");
-                    }
+                    setForm((current) => {
+                      const next: NoteFormState = { ...current, modelo: nextModelo };
+                      if (nextModelo === "65") {
+                        if (!["1", "4"].includes(current.indicadorPresenca)) {
+                          next.indicadorPresenca = "1";
+                        }
+                        next.consumoFinal = "1";
+                        if (String(current.cfop || "").startsWith("6")) {
+                          next.cfop = "5102";
+                        }
+                      }
+                      return next;
+                    });
+                    notify({
+                      title: nextModelo === "65" ? "Modelo alterado para 65 - NFC-e" : "Modelo alterado para 55 - NF-e",
+                      description:
+                        nextModelo === "65"
+                          ? "Indicador de presença, consumidor final e CFOP ajustados automaticamente para NFC-e."
+                          : "Regras de NF-e modelo 55 aplicadas.",
+                      tone: "info",
+                    });
                   }}
                 />
               </Field>

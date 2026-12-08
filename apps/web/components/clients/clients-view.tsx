@@ -2,19 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Download,
-  Edit,
-  Eye,
   FileText,
   Loader2,
   Plus,
+  Receipt,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Sparkles,
-  Trash2,
   Upload,
   Zap,
 } from "lucide-react";
@@ -25,7 +25,9 @@ import { notify } from "@/components/toast-viewport";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { TabelaAcoes } from "@/components/ui/tabela-acoes";
 import {
   autoFixClient,
   deleteClient,
@@ -79,6 +81,7 @@ function pendingCount(client: IntelligentClient) {
 }
 
 export function ClientsView() {
+  const router = useRouter();
   const { confirm } = useConfirmDialog();
   const [clients, setClients] = useState<IntelligentClient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -92,6 +95,8 @@ export function ClientsView() {
   const [taxpayerFilter, setTaxpayerFilter] = useState("all");
   const [pendingFilter, setPendingFilter] = useState("all");
   const [actionId, setActionId] = useState<string | null>(null);
+  const [sendModalClient, setSendModalClient] = useState<IntelligentClient | null>(null);
+  const [sendModalMode, setSendModalMode] = useState<"nota" | "boleto">("nota");
 
   const fetchClients = useCallback(async (q?: string) => {
     try {
@@ -190,6 +195,35 @@ export function ClientsView() {
     }
   }
 
+  function handleExportCsv() {
+    if (filteredClients.length === 0) {
+      notify({ title: "Nenhum cliente para exportar", tone: "info" });
+      return;
+    }
+    const headers = ["Tipo", "Nome/Razão Social", "CPF/CNPJ", "E-mail", "Telefone", "Cidade", "UF", "IE", "Status Fiscal"];
+    const rows = filteredClients.map((c) => [
+      c.tipoPessoa,
+      clientName(c),
+      clientDocument(c),
+      c.email || "",
+      c.telefone || "",
+      c.municipio || "",
+      c.uf || "",
+      c.inscricaoEstadual || "",
+      fiscalStatus(c).label,
+    ]);
+    const csv = [headers, ...rows]
+      .map((row) => row.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(";"))
+      .join("\n");
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "clientes.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+    notify({ title: "Exportação gerada", description: `${filteredClients.length} cliente(s) exportado(s).`, tone: "success" });
+  }
+
   async function handleDelete(client: IntelligentClient) {
     const confirmed = await confirm({
       title: "Inativar cliente",
@@ -247,11 +281,11 @@ export function ClientsView() {
             <Button variant="outline" onClick={() => fetchClients(search.trim() || undefined)}>
               <RefreshCw className="h-4 w-4" /> Atualizar
             </Button>
-            <Button variant="outline" onClick={() => notify({ title: "Importação em preparação", description: "Use XML fiscal ou cadastro manual por enquanto." })}>
-              <Upload className="h-4 w-4" /> Importar
+            <Button variant="outline" onClick={() => router.push("/xml-center")}>
+              <Upload className="h-4 w-4" /> Importar XML
             </Button>
-            <Button variant="outline" onClick={() => notify({ title: "Exportação em preparação", description: "A exportação será conectada aos relatórios fiscais." })}>
-              <Download className="h-4 w-4" /> Exportar
+            <Button variant="outline" onClick={handleExportCsv}>
+              <Download className="h-4 w-4" /> Exportar CSV
             </Button>
             <Button asChild variant="lime">
               <Link href="/customers/new"><Plus className="h-4 w-4" /> Novo cliente</Link>
@@ -360,7 +394,7 @@ export function ClientsView() {
                   <th className="px-4 py-3 text-left">Status fiscal</th>
                   <th className="px-4 py-3 text-center">Pendências</th>
                   <th className="px-4 py-3 text-left">Última atualização</th>
-                  <th className="px-4 py-3 text-center">Ações</th>
+                  <th className="w-[168px] shrink-0 px-4 py-3 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -387,22 +421,47 @@ export function ClientsView() {
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-sm text-subtle">{new Date(client.updatedAt).toLocaleString("pt-BR")}</td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex flex-wrap items-center justify-center gap-1">
-                          <Button asChild variant="ghost" size="icon" title="Ver detalhes"><Link href={`/customers/${client.id}`}><Eye className="h-4 w-4" /></Link></Button>
-                          <Button asChild variant="ghost" size="icon" title="Editar"><Link href={`/customers/${client.id}/edit`}><Edit className="h-4 w-4" /></Link></Button>
-                          <Button variant="ghost" size="icon" title="Validar" onClick={() => handleValidate(client)} disabled={busy}>
-                            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-                          </Button>
-                          <Button variant="ghost" size="icon" title="Corrigir pendências" onClick={() => handleAutoFix(client)} disabled={busy}>
-                            <Sparkles className="h-4 w-4" />
-                          </Button>
-                          <Button asChild variant="ghost" size="icon" title="Ver documentos"><Link href={`/customers/${client.id}/documents`}><FileText className="h-4 w-4" /></Link></Button>
-                          <Button asChild variant="ghost" size="icon" title="Emitir nota"><Link href={`/emitir-nota?customerId=${client.id}`}><Zap className="h-4 w-4" /></Link></Button>
-                          <Button variant="ghost" size="icon" title="Inativar" onClick={() => handleDelete(client)} disabled={busy}>
-                            <Trash2 className="h-4 w-4 text-red-500" />
-                          </Button>
-                        </div>
+                      <td className="w-[168px] shrink-0 px-4 py-3.5">
+                        <TabelaAcoes
+                          viewHref={`/customers/${client.id}`}
+                          editHref={`/customers/${client.id}/edit`}
+                          onDelete={() => handleDelete(client)}
+                          deleteTitle="Excluir cliente"
+                          loading={busy}
+                          extraActions={[
+                            {
+                              label: "Validar cadastro",
+                              icon: ShieldCheck,
+                              onClick: () => handleValidate(client),
+                            },
+                            {
+                              label: "Corrigir dados",
+                              icon: Sparkles,
+                              onClick: () => handleAutoFix(client),
+                            },
+                            {
+                              label: "Enviar Nota (NF-e / NFS-e)",
+                              icon: Send,
+                              onClick: () => {
+                                setSendModalMode("nota");
+                                setSendModalClient(client);
+                              },
+                            },
+                            {
+                              label: "Enviar Boleto",
+                              icon: Receipt,
+                              onClick: () => {
+                                setSendModalMode("boleto");
+                                setSendModalClient(client);
+                              },
+                            },
+                            {
+                              label: "Ver documentos",
+                              icon: FileText,
+                              href: `/customers/${client.id}/documents`,
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                   );
@@ -415,6 +474,84 @@ export function ClientsView() {
           </div>
         </Card>
       )}
+
+      <Dialog open={Boolean(sendModalClient)} onOpenChange={(open) => !open && setSendModalClient(null)}>
+        <DialogContent>
+          <DialogTitle>
+            {sendModalMode === "boleto" ? "Enviar / Gerenciar Boleto" : "Emitir e Enviar Nota Fiscal"}
+          </DialogTitle>
+          <DialogDescription>
+            Cliente selecionado: <strong className="text-ink">{sendModalClient ? clientName(sendModalClient) : ""}</strong> ({sendModalClient ? clientDocument(sendModalClient) : ""}).
+          </DialogDescription>
+          <div className="mt-4 space-y-2.5">
+            {sendModalMode === "nota" ? (
+              <>
+                <Button
+                  variant="lime"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/emitir-nota?customerId=${encodeURIComponent(id)}`);
+                  }}
+                >
+                  <Zap className="h-4 w-4" /> Emitir NF-e / NFC-e para este cliente
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/nfse-national?customerId=${encodeURIComponent(id)}`);
+                  }}
+                >
+                  <FileText className="h-4 w-4" /> Emitir NFS-e para este cliente
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/customers/${encodeURIComponent(id)}/documents`);
+                  }}
+                >
+                  <Send className="h-4 w-4" /> Ver notas fiscais já emitidas
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="lime"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/boletos?customerId=${encodeURIComponent(id)}`);
+                  }}
+                >
+                  <Receipt className="h-4 w-4" /> Abrir Central de Boletos do cliente
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/emitir-nota?customerId=${encodeURIComponent(id)}`);
+                  }}
+                >
+                  <Zap className="h-4 w-4" /> Emitir NF-e com boleto vinculado
+                </Button>
+              </>
+            )}
+          </div>
+          <div className="mt-5 flex justify-end">
+            <Button variant="ghost" onClick={() => setSendModalClient(null)}>Fechar</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
