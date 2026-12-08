@@ -298,7 +298,7 @@ export function ProductsView() {
     }
   }
 
-  const selectClass = "h-10 rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink outline-none";
+  const selectClass = "h-10 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink outline-none";
 
   if (loading && products.length === 0) {
     return (
@@ -324,7 +324,7 @@ export function ProductsView() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 max-w-full space-y-5">
       <PageHeader
         eyebrow="Cadastros"
         title="Produtos"
@@ -366,8 +366,8 @@ export function ProductsView() {
       </div>
 
       <Card className="p-4">
-        <div className="grid gap-3 xl:grid-cols-[minmax(260px,1fr)_repeat(8,auto)]">
-          <div className="relative">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[minmax(260px,1fr)_repeat(8,auto)]">
+          <div className="relative min-w-0 sm:col-span-2 lg:col-span-4 xl:col-span-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
             <Input
               value={search}
@@ -456,7 +456,7 @@ export function ProductsView() {
                   <th className="px-4 py-3 text-center">Estoque</th>
                   <th className="px-4 py-3 text-right">Preço</th>
                   <th className="px-4 py-3 text-left">Status</th>
-                  <th className="w-[168px] shrink-0 px-4 py-3 text-right">Ações</th>
+                  <th className="w-12 shrink-0 px-3 py-3 text-right sm:w-[168px] sm:px-4">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -516,7 +516,7 @@ export function ProductsView() {
                           )}
                         </div>
                       </td>
-                      <td className="w-[168px] shrink-0 px-4 py-3">
+                      <td className="w-12 shrink-0 px-3 py-3 sm:w-[168px] sm:px-4">
                         <TabelaAcoes
                           viewHref={`/products/${product.id}`}
                           editHref={`/products/${product.id}/edit`}

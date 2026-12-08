@@ -197,19 +197,19 @@ export function NotaInfoStickyCard({
     <>
       <section
         aria-label="Informações da Nota"
-        className="sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/90 shadow-sm"
+        className="sticky top-0 z-20 max-w-full overflow-x-clip border-b border-line bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/90 shadow-sm"
       >
-        <div className="px-4 py-3 md:px-5 space-y-2.5">
+        <div className="space-y-1.5 px-3 py-2 sm:space-y-2.5 sm:px-4 sm:py-3 md:px-5">
           {/* Linha principal: título, modelo, série/número, operação, finalidade, ambiente e status */}
-          <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-subtle">
+          <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-subtle sm:text-[11px]">
                 Informações da Nota
               </span>
-              <span className="inline-flex items-center rounded-lg border border-line bg-muted/60 px-2.5 py-1 text-xs font-extrabold text-ink">
+              <span className="inline-flex max-w-full items-center truncate rounded-lg border border-line bg-muted/60 px-2 py-0.5 text-[11px] font-extrabold text-ink sm:px-2.5 sm:py-1 sm:text-xs">
                 {modeloLabel}
               </span>
-              <span className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-bold text-ink">
+              <span className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2 py-0.5 text-[11px] font-bold text-ink sm:px-2.5 sm:py-1 sm:text-xs">
                 <span className="text-subtle">Série:</span> {note.serie ?? (modelo === "65" ? 1 : 1)}
                 <span className="mx-1 text-line">|</span>
                 <span className="text-subtle">Nº:</span>{" "}
@@ -217,12 +217,12 @@ export function NotaInfoStickyCard({
                   {note.numero ? String(note.numero).padStart(9, "0") : "Automático"}
                 </span>
               </span>
-              <span className="inline-flex items-center rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink">
+              <span className="inline-flex items-center rounded-lg border border-line bg-white px-2 py-0.5 text-[11px] font-semibold text-ink sm:px-2.5 sm:py-1 sm:text-xs">
                 {operacaoLabel} · {finalidadeLabel}
               </span>
               <span
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider",
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider sm:px-3 sm:py-1 sm:text-[11px]",
                   isProducao
                     ? "border-emerald-300 bg-emerald-100 text-emerald-800"
                     : "border-orange-300 bg-orange-100 text-orange-800",
@@ -239,10 +239,10 @@ export function NotaInfoStickyCard({
             </div>
 
             {/* Badge grande de status + última atualização */}
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
               <div
                 className={cn(
-                  "inline-flex items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-extrabold tracking-wide",
+                  "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-extrabold tracking-wide sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs",
                   statusMeta.badgeClass,
                   statusMeta.pulse && "animate-pulse",
                 )}
@@ -363,7 +363,7 @@ export function NotaInfoStickyCard({
           )}
 
           {/* Linha do tempo da nota */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/70 pt-2 text-[11px] text-subtle">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line/70 pt-1.5 text-[10px] text-subtle sm:gap-x-3 sm:pt-2 sm:text-[11px]">
             <TimelineStep label="Criada em" value={createdAt} done={Boolean(createdAt)} />
             <span className="text-line">→</span>
             <TimelineStep label="Validada em" value={validatedAt} done={Boolean(validatedAt)} />

@@ -1095,11 +1095,23 @@ export function AccountantPortalView() {
 
         {dashboardQuery.isLoading ? (
           <p className="text-sm text-muted-foreground">Carregando empresas vinculadas...</p>
+        ) : companies.length === 0 ? (
+          <div className="rounded-lg border border-dashed p-8 text-center space-y-3">
+            <p className="text-sm font-semibold">Nenhuma empresa vinculada a esta conta.</p>
+            <p className="mx-auto max-w-2xl text-xs text-muted-foreground">
+              Este portal é exclusivo para contadores vinculados. Acesse com uma conta de contador (demo: contador@doxnira.com.br / 123456) ou convide seu contador em Contabilidade &gt; Meu Contador.
+            </p>
+            <div className="pt-1">
+              <Button asChild size="sm">
+                <Link href="/accountant/my-accountant">Ir para Meu Contador</Link>
+              </Button>
+            </div>
+          </div>
         ) : filteredCompanies.length === 0 ? (
           <div className="rounded-lg border border-dashed p-8 text-center space-y-2">
-            <p className="text-sm font-medium">Nenhuma empresa vinculada encontrada.</p>
+            <p className="text-sm font-medium">Nenhuma empresa encontrada com os filtros aplicados.</p>
             <p className="text-xs text-muted-foreground">
-              Peça ao cliente para enviar um convite em <strong>Contabilidade &gt; Meu Contador</strong> ou ajuste os filtros acima.
+              Ajuste os filtros de busca, regime ou status acima para visualizar suas empresas vinculadas.
             </p>
           </div>
         ) : (

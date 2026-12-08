@@ -76,7 +76,7 @@ export function TabelaAcoes({
   const isDisabled = disabled || loading;
 
   return (
-    <div className={cn("w-[168px] shrink-0 whitespace-nowrap", className)}>
+    <div className={cn("w-10 shrink-0 whitespace-nowrap sm:w-[168px]", className)}>
       {/* Desktop: ordem fixa [Ver] [Editar] [Duplicar] [Excluir] [Menu ...] */}
       <div className="hidden items-center justify-end gap-2 sm:flex">
         {hasView &&

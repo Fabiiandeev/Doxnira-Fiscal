@@ -16,13 +16,19 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **Prompt Master V3 — Todas as 5 Correções Prioritárias concluídas na `master`** (0 erros em Prisma, builds e testes unitários; serviços `doxnira-api` e `doxnira-web` reiniciados com a build atual).
+- **Correções QA V3 (QA-01, QA-02, QA-03 + Itens A e B) concluídas na `master`** e serviços reiniciados para reteste final.
 
 ## Onde parei
-- **Última entrega concluída:** Bloco V3-B (Correções 4 e 5):
-  - **Correção 4 (Boleto CNAB 240/400 + Autorização):** `BoletoBankConfig`, `CnabBatch`, `cnab.service.js` (7 bancos, CNAB 240/400 exatos, Nosso Número Mod. 11, parser de retorno `.RET` ocorrências `02/03/06/09`), fluxo `AGUARDANDO_REGISTRO` → `REGISTRADO` travando envio antes de autorizar, aba **Configuração Bancária & CNAB** em `/boletos`.
-  - **Correção 5 (CT-e + SPED Importar/Corrigir):** `SpedImportSession`, `/cte` em 2 abas (**ABA 1 — EMITIR CT-e** + **ABA 2 — SPED / IMPORTAR E CORRIGIR** com upload `.TXT`, comparação automática SPED × Sistema, correção individual/lote com log, download `.TXT` corrigido e vínculo automático na Aba 3 do **Portal do Contador**), seed atualizado com 2 CT-es (`101`, `102`) e 1 SPED (`SPED_FISCAL_DEMO_122026.txt`).
-- **Próximo passo exato:** Testar no navegador (`http://localhost:3000/login`) e, ao subir para homologação/produção remota, aplicar `prisma migrate deploy` + configurar credenciais reais (SEFAZ A1, banco de boleto, SMTP/WhatsApp, OAuth marketplaces).
+- **Última entrega concluída (Correções QA V3):**
+  - **QA-01 (ALTO — Banner Boleto Liquidado):** Causa raiz: `BoletoLiquidationBanner` em `apps/web/components/app-shell.tsx` usava `activeCompany?.id` (sem `activeCompanyId` fallback), omitia o prefixo `"Boleto liquidado! "` e os botões `Ver conta a receber`/`Fechar`, e o sino usava `_count.alerts` histórico. Corrigido em `app-shell.tsx` e `boletos-view.tsx` (`?tab=receivables`).
+  - **QA-02 (MÉDIO — `GET /api/companies/cnpj/:cnpj` 500 e `/companies?new=1`):** Causa raiz: ausência da rota `GET /cnpj/:cnpj` em `companies.routes.js` fazia `"cnpj"` cair em `/:companyId` (UUID inválido → 500), e `CompaniesView` não lia `?new=1`. Corrigido em `companies.routes.js` (reutilizando `lookupCompanyFiscalData` sem tocar na Trava 1) e `companies-view.tsx` / `companies/page.tsx`.
+  - **QA-03 (MÉDIO — Portal do Contador para OWNER + Credencial Contador Demo):** Criado usuário contador demo em `seed-demo-v2.js` (**`contador@doxnira.com.br` / `123456`**, role `ACCOUNTANT`, vinculado à `NS Sistemas Demo Ltda` com as 7 permissões) e adicionada mensagem clara + botão **"Ir para Meu Contador"** para usuários sem vínculo em `accountant-portal-view.tsx`.
+  - **Item A (Mobile 375px):** Ajustados `tabela-acoes.tsx` (`w-10 sm:w-[168px]`), `products-view.tsx`, `clients-view.tsx`, `boletos-view.tsx` e `nota-info-sticky-card.tsx` (zero overflow horizontal).
+  - **Item B (Exclusão destrutiva em Clientes):** Backend (`clients.routes.js`) bloqueia exclusão de cliente com NF-e/boleto vinculado (`409 CLIENT_HAS_LINKED_RECORDS`) e frontend (`clients-view.tsx`) oferece botão **"Inativar cliente"** no modal de confirmação.
+- **Credenciais locais de teste (`ns_fiscal_test`):**
+  - **Admin / OWNER:** `admin@nssistemas.com.br` / `123456`
+  - **Contador Demo (`ACCOUNTANT`):** `contador@doxnira.com.br` / `123456`
+- **Próximo passo exato:** Retestar apenas os 3+2 itens (QA-01, QA-02, QA-03, A e B) e liberar para homologação/produção.
 
 ## O que falta fazer (V3 — 5 Correções Prioritárias)
 - [x] **Trava 1:** Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)
