@@ -21,6 +21,12 @@ import {
   importSpedSession,
   listSpedImportSessions,
 } from "./cte-sped-import.service.js";
+import {
+  createAutoFinanceFromCte,
+  handleCteCanceledFinance,
+  serializePayableRich,
+  serializeReceivableRich,
+} from "../finance/finance.service.js";
 
 const nfeXmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -103,6 +109,85 @@ async function findCte(companyId, cteId, includeXml = false) {
 
 export const cteRouter = Router({ mergeParams: true });
 
+cteRouter.post(
+  "/",
+  rateLimit({ key: "cte-create", max: 30 }),
+  asyncHandler(async (request, response) => {
+    const body = request.body || {};
+    const companyCnpj = String(request.company.cnpj || "00000000000191").replace(/\D/g, "").padStart(14, "0").slice(0, 14);
+    const now = new Date();
+    const aamm = `${String(now.getUTCFullYear()).slice(-2)}${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+    const series = String(body.series || "1").padStart(3, "0").slice(-3);
+    const number = String(body.number || Math.floor(100000 + Math.random() * 899999)).padStart(9, "0").slice(-9);
+    const cCT = String(Math.floor(10000000 + Math.random() * 89999999));
+    const key43 = `35${aamm}${companyCnpj}57${series}${number}1${cCT}`;
+    const accessKey = body.accessKey && String(body.accessKey).replace(/\D/g, "").length === 44
+      ? String(body.accessKey).replace(/\D/g, "")
+      : `${key43}${computeMod11(key43)}`;
+    const freightValue = round2FromNfe(body.freightAmount ?? body.totalAmount ?? body.valorFrete ?? 0);
+    if (!Number.isFinite(freightValue) || freightValue <= 0) {
+      throw new AppError("Valor do frete deve ser maior que zero.", "CTE_FREIGHT_AMOUNT_INVALID", 400);
+    }
+    const tomadorName = String(body.tomadorName || body.recipientName || "Tomador CT-e").trim();
+    const tomadorCnpj = String(body.tomadorCnpj || body.recipientCnpj || "").replace(/\D/g, "").slice(0, 14) || null;
+    const origem = String(body.origem || body.originUf || "SP").trim();
+    const destino = String(body.destino || body.destUf || "SP").trim();
+    const generatedXml = `<CTe><infCte Id="CTe${accessKey}"><ide><nCT>${Number(number)}</nCT><serie>${Number(series)}</serie></ide><emit><CNPJ>${companyCnpj}</CNPJ><xNome>${escapeHtml(request.company.legalName || "Transportadora")}</xNome></emit><dest><xNome>${escapeHtml(tomadorName)}</xNome></dest><vPrest><vTPrest>${freightValue.toFixed(2)}</vTPrest></vPrest></infCte></CTe>`;
+    const rawXmlHash = createHash("sha256").update(generatedXml).digest("hex");
+
+    const created = await prisma.transportDocument.create({
+      data: {
+        companyId: request.company.id,
+        accessKey,
+        number: String(Number(number)),
+        series: String(Number(series)),
+        emissionDate: body.emissionDate ? new Date(body.emissionDate) : now,
+        issuerCnpj: companyCnpj,
+        issuerName: request.company.legalName || request.company.tradeName || "Transportadora",
+        recipientCnpj: tomadorCnpj,
+        recipientName: tomadorName,
+        totalAmount: freightValue,
+        status: body.status || "AUTHORIZED",
+        xmlStorageKey: `cte/${request.company.id}/${accessKey}.xml`,
+        rawXml: generatedXml,
+        rawXmlHash,
+      },
+      select: cteSelect,
+    });
+
+    const receivable = await createAutoFinanceFromCte(
+      request.company.id,
+      {
+        ...created,
+        freightAmount: freightValue,
+        tomadorName,
+        origem,
+        destino,
+        dueDate: body.dueDate || null,
+      },
+      "RECEIVABLE",
+    );
+
+    await writeAudit({
+      request,
+      action: "cte.created",
+      companyId: request.company.id,
+      entityType: "TransportDocument",
+      entityId: created.id,
+      metadata: { accessKey, freightValue, receivableId: receivable?.id || null },
+    });
+
+    sendSuccess(
+      response,
+      {
+        cte: { ...created, totalAmount: Number(created.totalAmount || 0) },
+        receivable,
+      },
+      201,
+    );
+  }),
+);
+
 cteRouter.get("/search", asyncHandler(async (request, response) => {
   const { page, pageSize, skip, take } = getPagination(request.query, 10);
   const term = request.query.query?.trim();
@@ -141,6 +226,16 @@ cteRouter.post(
   asyncHandler(async (request, response) => {
     const parsed = parseCteXml(request.body.xml);
     const result = await importCteXml(request.company.id, request.body.xml);
+    const payable = await createAutoFinanceFromCte(
+      request.company.id,
+      {
+        ...result.cte,
+        carrierName: result.cte.issuerName,
+        carrierCnpj: result.cte.issuerCnpj,
+        freightAmount: Number(result.cte.totalAmount || 0),
+      },
+      "PAYABLE",
+    ).catch(() => null);
     const autoHeal =
       !parsed.validation?.valid && request.body.cStat
         ? await autoHealCteRejection(parsed, {
@@ -157,6 +252,7 @@ cteRouter.post(
       metadata: {
         cteAccessKey: result.cte.accessKey,
         linkedNfeCount: result.linkedNfeCount,
+        payableId: payable?.id || null,
         validationValid: parsed.validation?.valid ?? true,
         validationErrorCount: parsed.validation?.errors?.length ?? 0,
       },
@@ -164,6 +260,7 @@ cteRouter.post(
     sendSuccess(response, {
       cte: { ...result.cte, rawXml: undefined },
       linkedNfeCount: result.linkedNfeCount,
+      payable,
       validation: parsed.validation,
       ...(autoHeal ? { autoHeal } : {}),
     }, 201);
@@ -314,13 +411,25 @@ cteRouter.post(
       }).catch(() => {});
     }
 
+    const receivable = await createAutoFinanceFromCte(
+      request.company.id,
+      {
+        ...created,
+        freightAmount: freightValue,
+        tomadorName: destName || remName || "Tomador CT-e",
+        origem: remUf,
+        destino: destUf,
+      },
+      "RECEIVABLE",
+    ).catch(() => null);
+
     await writeAudit({
       request,
       action: "cte.generated_from_nfe",
       companyId: request.company.id,
       entityType: "TransportDocument",
       entityId: created.id,
-      metadata: { accessKey, nfeAccessKey, freightValue },
+      metadata: { accessKey, nfeAccessKey, freightValue, receivableId: receivable?.id || null },
     });
 
     sendSuccess(
@@ -328,6 +437,7 @@ cteRouter.post(
       {
         cte: { ...created, totalAmount: Number(created.totalAmount || 0) },
         nfeAccessKey: nfeAccessKey || null,
+        receivable,
         validation,
       },
       201,
@@ -359,6 +469,7 @@ cteRouter.post(
         where: { id: cte.id },
         data: { status: "CANCELLED" },
       });
+      await handleCteCanceledFinance(request.company.id, cte, justification).catch(() => null);
     } else if (eventType === "110110") {
       if (!Array.isArray(corrections) || corrections.length === 0) {
         throw new AppError(
@@ -589,8 +700,73 @@ cteRouter.get(
   }),
 );
 
+cteRouter.post(
+  "/:cteId/cancel",
+  rateLimit({ key: "cte-cancel", max: 30 }),
+  asyncHandler(async (request, response) => {
+    const cte = await findCte(request.company.id, request.params.cteId);
+    const reason = String(
+      request.body?.reason || request.body?.justification || request.body?.justificativa || "",
+    ).trim();
+    if (reason.length < 15) {
+      throw new AppError(
+        "Cancelamento exige justificativa com pelo menos 15 caracteres.",
+        "CTE_CANCEL_REASON_INVALID",
+        422,
+      );
+    }
+
+    await prisma.transportDocument.update({
+      where: { id: cte.id },
+      data: { status: "CANCELLED" },
+    });
+
+    const finance = await handleCteCanceledFinance(request.company.id, cte, reason);
+
+    await writeAudit({
+      request,
+      action: "cte.canceled",
+      companyId: request.company.id,
+      entityType: "TransportDocument",
+      entityId: cte.id,
+      metadata: { reason, ...finance },
+    });
+
+    sendSuccess(response, {
+      cteId: cte.id,
+      accessKey: cte.accessKey,
+      status: "CANCELLED",
+      finance,
+      message: finance.paidConflict
+        ? "CT-e cancelado. Atenção: existem títulos já pagos vinculados — alerta criado para estorno manual."
+        : "CT-e cancelado e financeiro em aberto estornado.",
+    });
+  }),
+);
+
 cteRouter.get("/:cteId", asyncHandler(async (request, response) => {
-  sendSuccess(response, await findCte(request.company.id, request.params.cteId));
+  const cte = await findCte(request.company.id, request.params.cteId);
+  const [receivables, payables] = await Promise.all([
+    prisma.receivable.findMany({
+      where: { companyId: request.company.id, cteEntryId: cte.id },
+      include: { boleto: true },
+      orderBy: { dueDate: "asc" },
+    }),
+    prisma.payable.findMany({
+      where: { companyId: request.company.id, cteEntryId: cte.id },
+      include: {
+        supplier: {
+          select: { id: true, razaoSocial: true, nomeFantasia: true, nome: true, cnpj: true, cpf: true },
+        },
+      },
+      orderBy: { dueDate: "asc" },
+    }),
+  ]);
+  sendSuccess(response, {
+    ...cte,
+    receivables: receivables.map((r) => serializeReceivableRich(r)),
+    payables: payables.map((p) => serializePayableRich(p)),
+  });
 }));
 
 cteRouter.get("/:cteId/xml", asyncHandler(async (request, response) => {

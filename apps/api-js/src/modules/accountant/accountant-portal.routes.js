@@ -680,6 +680,7 @@ accountantCompanyPortalRouter.get(
     const [receivables, boletos, payables, fiscalDocs] = await Promise.all([
       prisma.receivable.findMany({
         where: { companyId },
+        include: { boleto: true },
         orderBy: { dueDate: "desc" },
         take: 200,
       }),
@@ -690,6 +691,11 @@ accountantCompanyPortalRouter.get(
       }),
       prisma.payable.findMany({
         where: { companyId },
+        include: {
+          supplier: {
+            select: { id: true, razaoSocial: true, nomeFantasia: true, nome: true, cnpj: true },
+          },
+        },
         orderBy: { dueDate: "desc" },
         take: 200,
       }),
@@ -727,8 +733,16 @@ accountantCompanyPortalRouter.get(
     let totalOverdue = 0;
     for (const rec of receivables) {
       const amt = toNumber(rec.amount);
+      const paid = toNumber(rec.paidAmount);
       if (rec.status === "PAID" || rec.status === "SETTLED" || rec.status === "LIQUIDADO" || rec.status === "PAGO") {
-        totalReceived += amt;
+        totalReceived += paid > 0 ? paid : amt;
+      } else if (rec.status === "PARTIAL") {
+        totalReceived += paid;
+        const rem = Math.max(0, amt - paid);
+        totalOpen += rem;
+        if (rec.dueDate && rec.dueDate < now) {
+          totalOverdue += rem;
+        }
       } else if (rec.status !== "CANCELED" && rec.status !== "CANCELADO") {
         totalOpen += amt;
         if (rec.dueDate && rec.dueDate < now) {
@@ -739,12 +753,18 @@ accountantCompanyPortalRouter.get(
 
     let totalPayablesPaid = 0;
     let totalPayablesOpen = 0;
+    const payablesByCategory = {};
     for (const pay of payables) {
       const amt = toNumber(pay.amount);
-      if (String(pay.status).toUpperCase() === "PAID") {
+      const statusUpper = String(pay.status).toUpperCase();
+      if (statusUpper === "PAID") {
         totalPayablesPaid += amt;
-      } else if (String(pay.status).toUpperCase() !== "CANCELED") {
+      } else if (statusUpper !== "CANCELED") {
         totalPayablesOpen += amt;
+      }
+      if (statusUpper !== "CANCELED") {
+        const cat = pay.category || "Outros";
+        payablesByCategory[cat] = (payablesByCategory[cat] || 0) + amt;
       }
     }
 
@@ -771,22 +791,68 @@ accountantCompanyPortalRouter.get(
     sendSuccess(response, {
       readOnly: true,
       period: { periodYear, periodMonth },
-      receivables: receivables.map((r) => ({
-        id: r.id,
-        clientName: r.clientName,
-        description: r.description,
-        amount: toNumber(r.amount),
-        dueDate: r.dueDate,
-        status: r.status,
-        settledAt: r.settledAt,
-        settlementMethod: r.settlementMethod,
-        boletoId: r.boletoId,
+      receivables: receivables.map((r) => {
+        const amount = toNumber(r.amount);
+        const paidAmount = toNumber(r.paidAmount);
+        return {
+          id: r.id,
+          clientName: r.clientName,
+          description: r.description,
+          amount,
+          paidAmount,
+          remainingAmount: r.status === "SETTLED" || r.status === "CANCELED" ? 0 : Math.max(0, amount - paidAmount),
+          dueDate: r.dueDate,
+          status: r.status,
+          source: r.source,
+          nfeDocumentId: r.nfeDocumentId,
+          nfeNumber: r.nfeNumber,
+          nfeKey: r.nfeKey,
+          cteEntryId: r.cteEntryId,
+          cteNumber: r.cteNumber,
+          cteKey: r.cteKey,
+          settledAt: r.settledAt,
+          settlementMethod: r.settlementMethod,
+          settledViaWebhook: Boolean(r.settledViaWebhook),
+          boletoId: r.boletoId,
+          boleto: r.boleto
+            ? {
+                id: r.boleto.id,
+                status: r.boleto.status,
+                amount: toNumber(r.boleto.amount),
+                dueDate: r.boleto.dueDate,
+                digitableLine: r.boleto.digitableLine,
+                paidAt: r.boleto.paidAt,
+                paidAmount: r.boleto.paidAmount != null ? toNumber(r.boleto.paidAmount) : null,
+              }
+            : null,
+        };
+      }),
+      payables: payables.map((p) => ({
+        id: p.id,
+        cteEntryId: p.cteEntryId,
+        cteNumber: p.cteNumber,
+        cteKey: p.cteKey,
+        nfeEntryId: p.nfeEntryId,
+        supplierId: p.supplierId,
+        supplierName: p.supplierName || p.supplier?.razaoSocial || p.supplier?.nomeFantasia || p.supplier?.nome || null,
+        supplierCnpj: p.supplierCnpj || p.supplier?.cnpj || null,
+        description: p.description,
+        category: p.category,
+        costCenter: p.costCenter,
+        status: p.status,
+        source: p.source,
+        amount: toNumber(p.amount),
+        dueDate: p.dueDate,
+        paidAt: p.paidAt,
+        paymentMethod: p.paymentMethod,
       })),
       boletos: boletos.map((b) => ({
         id: b.id,
         clientName: b.clientName,
         clientDocument: b.clientDocument,
         nfeNumber: b.nfeNumber,
+        cteEntryId: b.cteEntryId,
+        cteNumber: b.cteNumber,
         amount: toNumber(b.amount),
         dueDate: b.dueDate,
         status: b.status,
@@ -811,6 +877,8 @@ accountantCompanyPortalRouter.get(
         netRevenue,
         operatingExpenses,
         operatingResult,
+        expensesByCategory: payablesByCategory,
+        profitMarginPercent: netRevenue > 0 ? Math.round(((operatingResult / netRevenue) * 100) * 100) / 100 : 0,
       },
     });
   }),

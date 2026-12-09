@@ -52,6 +52,8 @@ export type BoletoRecord = {
   providerId?: string | null;
   nfeDocumentId?: string | null;
   nfeNumber?: string | null;
+  cteEntryId?: string | null;
+  cteNumber?: string | null;
   orderId?: string | null;
   clientId?: string | null;
   clientName: string;
@@ -120,6 +122,8 @@ export type WebhookLogRecord = {
 export type IssueBoletoPayload = {
   nfeDocumentId?: string | null;
   nfeNumber?: string | null;
+  cteEntryId?: string | null;
+  cteNumber?: string | null;
   orderId?: string | null;
   clientId?: string | null;
   clientName: string;

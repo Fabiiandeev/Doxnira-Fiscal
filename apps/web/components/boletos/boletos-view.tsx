@@ -25,6 +25,7 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
@@ -642,12 +643,61 @@ export function BoletosView() {
                     return (
                       <tr key={boleto.id} className="bg-white hover:bg-muted/20">
                         <td className="px-4 py-3">
-                          <p className="font-bold text-ink">{boleto.clientName}</p>
+                          <p className="font-bold text-ink">{boleto.clientName || "Sem cliente"}</p>
                           <p className="mt-0.5 text-[10px] text-subtle">
                             {boleto.clientDocument || "Sem doc."}
-                            {boleto.nfeNumber ? ` · NF-e ${boleto.nfeNumber}` : " · Avulso"}
                             {boleto.orderId ? ` · Pedido ${boleto.orderId}` : ""}
                           </p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                            {/* Vínculo 1: NF-e ou CT-e */}
+                            {boleto.nfeDocumentId || boleto.nfeNumber ? (
+                              <Link
+                                href={boleto.nfeDocumentId ? `/emitir-nota?id=${boleto.nfeDocumentId}` : "/emitir-nota"}
+                                className="inline-flex items-center rounded-md bg-indigo-50 px-1.5 py-0.5 text-indigo-700 hover:bg-indigo-100"
+                              >
+                                [NF-e nº {boleto.nfeNumber || "—"}]
+                              </Link>
+                            ) : boleto.cteEntryId || boleto.cteNumber ? (
+                              <Link
+                                href={boleto.cteEntryId ? `/cte/${boleto.cteEntryId}` : "/cte"}
+                                className="inline-flex items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-amber-800 hover:bg-amber-100"
+                              >
+                                [CT-e nº {boleto.cteNumber || "—"}]
+                              </Link>
+                            ) : (
+                              <span className="inline-flex items-center rounded-md bg-rose-50 px-1.5 py-0.5 font-extrabold text-rose-600">
+                                Documento: Sem vínculo - ERRO
+                              </span>
+                            )}
+
+                            {/* Vínculo 2: Conta a Receber */}
+                            {boleto.receivable ? (
+                              <Link
+                                href="/financeiro/contas-receber"
+                                className="inline-flex items-center rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700 hover:bg-emerald-100"
+                              >
+                                [Conta a Receber {formatCurrency(Number(boleto.receivable.amount ?? boleto.amount))}]
+                              </Link>
+                            ) : (
+                              <span className="inline-flex items-center rounded-md bg-rose-50 px-1.5 py-0.5 font-extrabold text-rose-600">
+                                Conta a Receber: Sem vínculo - ERRO
+                              </span>
+                            )}
+
+                            {/* Vínculo 3: Cliente */}
+                            {boleto.clientName?.trim() ? (
+                              <Link
+                                href="/customers"
+                                className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-slate-700 hover:bg-slate-200"
+                              >
+                                [Cliente {boleto.clientName}]
+                              </Link>
+                            ) : (
+                              <span className="inline-flex items-center rounded-md bg-rose-50 px-1.5 py-0.5 font-extrabold text-rose-600">
+                                Cliente: Sem vínculo - ERRO
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3 font-mono font-bold">
                           {boleto.installmentNumber}/{boleto.totalInstallments}
@@ -1223,17 +1273,49 @@ export function BoletosView() {
                   <>
                     <div className="grid gap-3 rounded-xl border border-line bg-surface p-3 sm:grid-cols-3">
                       <div>
-                        <p className="text-[10px] font-bold uppercase text-subtle">Pagador</p>
-                        <p className="mt-0.5 font-bold text-ink">{b.clientName}</p>
+                        <p className="text-[10px] font-bold uppercase text-subtle">Pagador / Cliente</p>
+                        {b.clientName?.trim() ? (
+                          <p className="mt-0.5 font-bold text-ink">[Cliente {b.clientName}]</p>
+                        ) : (
+                          <p className="mt-0.5 font-extrabold text-rose-600">Sem vínculo - ERRO</p>
+                        )}
                         <p className="text-[10px] text-subtle">{b.clientEmail || "Sem e-mail"}</p>
                       </div>
                       <div>
-                        <p className="text-[10px] font-bold uppercase text-subtle">Valor / Vencimento</p>
-                        <p className="mt-0.5 font-extrabold text-ink">{formatCurrency(b.amount)}</p>
-                        <p className="text-[10px] text-subtle">Venc: {formatDate(b.dueDate)}</p>
+                        <p className="text-[10px] font-bold uppercase text-subtle">Documento Fiscal</p>
+                        {b.nfeDocumentId || b.nfeNumber ? (
+                          <Link
+                            href={b.nfeDocumentId ? `/emitir-nota?id=${b.nfeDocumentId}` : "/emitir-nota"}
+                            className="mt-0.5 inline-block font-bold text-indigo-700 hover:underline"
+                          >
+                            [NF-e nº {b.nfeNumber || "—"}]
+                          </Link>
+                        ) : b.cteEntryId || b.cteNumber ? (
+                          <Link
+                            href={b.cteEntryId ? `/cte/${b.cteEntryId}` : "/cte"}
+                            className="mt-0.5 inline-block font-bold text-amber-700 hover:underline"
+                          >
+                            [CT-e nº {b.cteNumber || "—"}]
+                          </Link>
+                        ) : (
+                          <p className="mt-0.5 font-extrabold text-rose-600">Sem vínculo - ERRO</p>
+                        )}
+                        <p className="mt-1 text-[10px] font-bold uppercase text-subtle">Conta a Receber</p>
+                        {b.receivable ? (
+                          <Link
+                            href="/financeiro/contas-receber"
+                            className="font-bold text-emerald-700 hover:underline"
+                          >
+                            [Conta a Receber {formatCurrency(Number(b.receivable.amount ?? b.amount))}]
+                          </Link>
+                        ) : (
+                          <p className="font-extrabold text-rose-600">Sem vínculo - ERRO</p>
+                        )}
                       </div>
                       <div>
-                        <p className="text-[10px] font-bold uppercase text-subtle">Status</p>
+                        <p className="text-[10px] font-bold uppercase text-subtle">Valor / Status</p>
+                        <p className="mt-0.5 font-extrabold text-ink">{formatCurrency(b.amount)}</p>
+                        <p className="text-[10px] text-subtle">Venc: {formatDate(b.dueDate)}</p>
                         <div className="mt-1">
                           <Badge variant={meta.variant}>{meta.label}</Badge>
                         </div>

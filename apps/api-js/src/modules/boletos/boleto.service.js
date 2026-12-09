@@ -288,11 +288,66 @@ function serializeBoleto(boleto) {
 
 function serializeReceivable(receivable) {
   if (!receivable) return null;
+  const amount = Number(receivable.amount || 0);
+  const paidAmount = Number(receivable.paidAmount || 0);
+  const remainingAmount = receivable.status === "SETTLED" || receivable.status === "CANCELED"
+    ? 0
+    : round2(Math.max(0, amount - paidAmount));
   return {
     ...receivable,
-    amount: Number(receivable.amount),
+    amount,
+    paidAmount,
+    remainingAmount,
     boleto: receivable.boleto ? serializeBoleto(receivable.boleto) : undefined,
   };
+}
+
+async function settleLinkedReceivables(
+  db,
+  { companyId, boletoId, paidAmount, settledAt, settlementMethod, viaWebhook = false },
+) {
+  if (typeof db.receivable?.findMany === "function") {
+    const linked = await db.receivable.findMany({
+      where: { boletoId, companyId },
+    });
+    if (linked.length > 0) {
+      for (const rec of linked) {
+        const total = round2(Number(rec.amount || 0));
+        const prevPaid = round2(Number(rec.paidAmount || 0));
+        const accumulated = round2(prevPaid + Number(paidAmount || 0));
+        const isPartial = Number(paidAmount || 0) > 0 && accumulated < total - 0.005;
+
+        await db.receivable.update({
+          where: { id: rec.id },
+          data: isPartial
+            ? {
+                status: "PARTIAL",
+                paidAmount: accumulated,
+                settlementMethod,
+              }
+            : {
+                status: "SETTLED",
+                paidAmount: total,
+                settledAt,
+                settlementMethod,
+                ...(viaWebhook ? { settledViaWebhook: true } : {}),
+              },
+        });
+      }
+      return;
+    }
+  }
+
+  await db.receivable.updateMany({
+    where: { boletoId, companyId },
+    data: {
+      status: "SETTLED",
+      paidAmount: Number(paidAmount || 0),
+      settledAt,
+      settlementMethod,
+      ...(viaWebhook ? { settledViaWebhook: true } : {}),
+    },
+  });
 }
 
 export async function listBoletos(companyId, query = {}, db = prisma) {
@@ -403,29 +458,49 @@ export async function listBoletos(companyId, query = {}, db = prisma) {
 }
 
 export async function issueBoletos(companyId, payload = {}, user = null, db = prisma) {
+  let linkedReceivable = null;
+  if (payload.receivableId) {
+    linkedReceivable = await db.receivable.findFirst({
+      where: { id: String(payload.receivableId), companyId },
+    });
+    if (!linkedReceivable) {
+      throw new AppError("Conta a receber vinculada não encontrada.", "RECEIVABLE_NOT_FOUND", 404);
+    }
+  }
+
+  const resolvedNfeDocumentId = payload.nfeDocumentId || linkedReceivable?.nfeDocumentId || null;
   let nfeDoc = null;
-  if (payload.nfeDocumentId) {
+  if (resolvedNfeDocumentId) {
     nfeDoc = await db.nfeDocument.findFirst({
-      where: { id: String(payload.nfeDocumentId), companyId, deletedAt: null },
+      where: { id: String(resolvedNfeDocumentId), companyId, deletedAt: null },
       include: { totals: true },
     });
-    if (!nfeDoc) {
+    if (!nfeDoc && payload.nfeDocumentId) {
       throw new AppError("NF-e vinculada não encontrada.", "NFE_NOT_FOUND", 404);
     }
   }
 
   const company = await db.company.findUnique({ where: { id: companyId } });
+  const defaultReceivableAmount = linkedReceivable
+    ? round2(
+        linkedReceivable.status === "PARTIAL"
+          ? Math.max(0, Number(linkedReceivable.amount || 0) - Number(linkedReceivable.paidAmount || 0))
+          : Number(linkedReceivable.amount || 0),
+      )
+    : 0;
   const totalAmount = round2(
     payload.amount != null && payload.amount !== ""
       ? Number(payload.amount)
-      : Number(nfeDoc?.totals?.valorTotal || 0),
+      : defaultReceivableAmount > 0
+        ? defaultReceivableAmount
+        : Number(nfeDoc?.totals?.valorTotal || 0),
   );
   if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
     throw new AppError("Valor do boleto deve ser maior que zero.", "INVALID_AMOUNT", 400);
   }
 
   const clientName = String(
-    payload.clientName || nfeDoc?.destinatarioNome || "",
+    payload.clientName || linkedReceivable?.clientName || nfeDoc?.destinatarioNome || "",
   ).trim();
   if (!clientName) {
     throw new AppError("Nome do pagador (cliente) é obrigatório.", "CLIENT_NAME_REQUIRED", 400);
@@ -438,7 +513,11 @@ export async function issueBoletos(companyId, payload = {}, user = null, db = pr
   const installmentsCount = Math.min(Math.max(parseInt(payload.installments ?? 1, 10) || 1, 1), 12);
   const intervalDays = Math.min(Math.max(parseInt(payload.intervalDays ?? 30, 10) || 30, 1), 90);
 
-  const firstDueDate = payload.dueDate ? new Date(payload.dueDate) : new Date(Date.now() + 7 * 86_400_000);
+  const firstDueDate = payload.dueDate
+    ? new Date(payload.dueDate)
+    : linkedReceivable?.dueDate
+      ? new Date(linkedReceivable.dueDate)
+      : new Date(Date.now() + 7 * 86_400_000);
   if (Number.isNaN(firstDueDate.getTime())) {
     throw new AppError("Data de vencimento inválida.", "INVALID_DUE_DATE", 400);
   }
@@ -450,9 +529,11 @@ export async function issueBoletos(companyId, payload = {}, user = null, db = pr
     ? Number(payload.fineRate)
     : null;
   const instructions = payload.instructions ? String(payload.instructions).trim() : null;
-  const nfeNumber = payload.nfeNumber || (nfeDoc?.numero != null ? String(nfeDoc.numero) : null);
-  const orderId = payload.orderId || nfeDoc?.pedidoRef || null;
-  const clientId = payload.clientId || nfeDoc?.destinatarioId || null;
+  const nfeNumber = payload.nfeNumber || linkedReceivable?.nfeNumber || (nfeDoc?.numero != null ? String(nfeDoc.numero) : null);
+  const cteEntryId = payload.cteEntryId || linkedReceivable?.cteEntryId || null;
+  const cteNumber = payload.cteNumber || linkedReceivable?.cteNumber || null;
+  const orderId = payload.orderId || linkedReceivable?.orderId || nfeDoc?.pedidoRef || null;
+  const clientId = payload.clientId || linkedReceivable?.clientId || nfeDoc?.destinatarioId || null;
   const actor = user?.name || user?.email || "Sistema";
 
   const baseInstallmentAmount = Math.floor((totalAmount / installmentsCount) * 100) / 100;
@@ -548,8 +629,10 @@ export async function issueBoletos(companyId, payload = {}, user = null, db = pr
         id: boletoId,
         companyId,
         providerId,
-        nfeDocumentId: nfeDoc?.id || null,
+        nfeDocumentId: nfeDoc?.id || resolvedNfeDocumentId || null,
         nfeNumber,
+        cteEntryId,
+        cteNumber,
         orderId,
         clientId,
         clientName,
@@ -583,22 +666,56 @@ export async function issueBoletos(companyId, payload = {}, user = null, db = pr
       },
     });
 
-    const receivable = await db.receivable.create({
-      data: {
-        companyId,
-        boletoId: boleto.id,
-        nfeDocumentId: nfeDoc?.id || null,
-        orderId,
-        clientId,
-        clientName,
-        description: nfeNumber
-          ? `NF-e ${nfeNumber} · Boleto ${installmentNumber}/${installmentsCount}`
-          : `Boleto avulso ${installmentNumber}/${installmentsCount} - ${clientName}`,
-        amount: installmentAmount,
-        dueDate,
-        status: "OPEN",
-      },
-    });
+    let receivable = null;
+    if (linkedReceivable && i === 0) {
+      receivable = await db.receivable.update({
+        where: { id: linkedReceivable.id },
+        data: { boletoId: boleto.id },
+      });
+    } else if (!linkedReceivable && installmentsCount === 1 && (resolvedNfeDocumentId || cteEntryId)) {
+      const existingOpenRec = await db.receivable.findFirst({
+        where: {
+          companyId,
+          status: { in: ["OPEN", "PARTIAL"] },
+          boletoId: null,
+          ...(resolvedNfeDocumentId ? { nfeDocumentId: resolvedNfeDocumentId } : { cteEntryId }),
+        },
+      });
+      if (existingOpenRec) {
+        receivable = await db.receivable.update({
+          where: { id: existingOpenRec.id },
+          data: { boletoId: boleto.id },
+        });
+      }
+    }
+
+    if (!receivable) {
+      receivable = await db.receivable.create({
+        data: {
+          companyId,
+          boletoId: boleto.id,
+          nfeDocumentId: nfeDoc?.id || resolvedNfeDocumentId || null,
+          nfeNumber,
+          nfeKey: nfeDoc?.chaveAcesso || linkedReceivable?.nfeKey || null,
+          cteEntryId,
+          cteNumber,
+          cteKey: linkedReceivable?.cteKey || null,
+          orderId,
+          clientId,
+          clientName,
+          description: nfeNumber
+            ? `NF-e ${nfeNumber} · Boleto ${installmentNumber}/${installmentsCount}`
+            : cteNumber
+              ? `CT-e ${cteNumber} · Boleto ${installmentNumber}/${installmentsCount}`
+              : `Boleto avulso ${installmentNumber}/${installmentsCount} - ${clientName}`,
+          amount: installmentAmount,
+          paidAmount: 0,
+          dueDate,
+          status: "OPEN",
+          source: resolvedNfeDocumentId ? "NFE_AUTO" : cteEntryId ? "CTE_AUTO" : "BOLETO_MANUAL",
+        },
+      });
+    }
 
     created.push({
       ...serializeBoleto(boleto),
@@ -838,6 +955,17 @@ export async function manualSettleBoleto(companyId, boletoId, payload = {}, user
   if (!existing) {
     throw new AppError("Boleto não encontrado.", "BOLETO_NOT_FOUND", 404);
   }
+  const linkedReceivable = await db.receivable.findFirst({ where: { boletoId: existing.id, companyId } });
+  if (linkedReceivable?.settledViaWebhook || linkedReceivable?.status === "SETTLED") {
+    const dtStr = linkedReceivable.settledAt
+      ? new Date(linkedReceivable.settledAt).toLocaleDateString("pt-BR")
+      : "data anterior";
+    throw new AppError(
+      `Já baixado via webhook em ${dtStr}`,
+      "ALREADY_SETTLED_VIA_WEBHOOK",
+      409,
+    );
+  }
   if (existing.status === "CANCELADO") {
     throw new AppError("Não é possível dar baixa em um boleto cancelado.", "BOLETO_CANCELED", 409);
   }
@@ -886,13 +1014,13 @@ export async function manualSettleBoleto(companyId, boletoId, payload = {}, user
     },
   });
 
-  await db.receivable.updateMany({
-    where: { boletoId: existing.id, companyId },
-    data: {
-      status: "SETTLED",
-      settledAt,
-      settlementMethod: paymentMethod,
-    },
+  await settleLinkedReceivables(db, {
+    companyId,
+    boletoId: existing.id,
+    paidAmount,
+    settledAt,
+    settlementMethod: paymentMethod,
+    viaWebhook: false,
   });
 
   const nfeRef = existing.nfeNumber ? ` (NF-e ${existing.nfeNumber})` : "";
@@ -1191,13 +1319,13 @@ export async function processBoletoWebhook({
   });
 
   if (receivableAction === "SETTLE") {
-    await db.receivable.updateMany({
-      where: { boletoId: boleto.id, companyId: boleto.companyId },
-      data: {
-        status: "SETTLED",
-        settledAt,
-        settlementMethod,
-      },
+    await settleLinkedReceivables(db, {
+      companyId: boleto.companyId,
+      boletoId: boleto.id,
+      paidAmount,
+      settledAt,
+      settlementMethod,
+      viaWebhook: true,
     });
     const nfeRef = boleto.nfeNumber ? ` (NF-e ${boleto.nfeNumber})` : "";
     createdAlert = await db.alert.create({
@@ -1766,13 +1894,13 @@ export async function processCnabRetornoBatch(companyId, payload = {}, user = nu
         },
       });
 
-      await db.receivable.updateMany({
-        where: { boletoId: boleto.id, companyId },
-        data: {
-          status: "SETTLED",
-          settledAt: occurredAt,
-          settlementMethod: `CNAB_${parsed.layout}_RETORNO`,
-        },
+      await settleLinkedReceivables(db, {
+        companyId,
+        boletoId: boleto.id,
+        paidAmount,
+        settledAt: occurredAt,
+        settlementMethod: `CNAB_${parsed.layout}_RETORNO`,
+        viaWebhook: false,
       });
 
       const nfeRef = boleto.nfeNumber ? ` (NF-e ${boleto.nfeNumber})` : "";

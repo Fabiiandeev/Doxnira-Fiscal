@@ -43,6 +43,11 @@ import {
   resendBoleto,
   type BoletoRecord,
 } from "@/lib/services/nfe-boleto-service";
+import {
+  generateBoletoFromReceivable,
+  listReceivables as listFinanceReceivables,
+  type ReceivableRecord,
+} from "@/lib/services/finance-service";
 
 type StepId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
@@ -4287,6 +4292,8 @@ function TransmitirPage({ note, goBack, onTransmit }: { note: NfeDocumentDetail;
             </div>
           </div>
 
+          {isAuthorized && <NfeFinanceCard note={note} />}
+
           <FooterNav
             left="Voltar para Revisão"
             right="Transmitir NF-e Agora"
@@ -4317,6 +4324,7 @@ function RetornoSefazPage({ note, goBack, onFinish }: { note: NfeDocumentDetail;
       main={
         <div className="space-y-3">
           <SuccessBanner note={note} compact />
+          <NfeFinanceCard note={note} />
           <div className="grid gap-3 xl:grid-cols-[0.9fr_1.1fr]">
             <InvoiceSummaryCard note={note} />
             <AuthorizationInfoCard note={note} title="Retorno da SEFAZ" badge={returnRecord?.cStat || statusLabel(note.status)} />
@@ -5049,6 +5057,127 @@ function ProgressCard({ note }: { note: NfeDocumentDetail }) {
         ))}
       </div>
     </Panel>
+  );
+}
+
+function NfeFinanceCard({ note }: { note: NfeDocumentDetail }) {
+  const isAuthorized = note.status === "AUTORIZADA" || Boolean(note.authorization);
+  const [receivables, setReceivables] = useState<ReceivableRecord[]>([]);
+  const [boletos, setBoletos] = useState<BoletoRecord[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthorized || !note.id) return;
+    let active = true;
+    Promise.all([
+      listFinanceReceivables({ nfeDocumentId: note.id }).catch(() => ({ data: [] as ReceivableRecord[] })),
+      listBoletos({ nfeDocumentId: note.id }).catch(() => ({ data: [] as BoletoRecord[] })),
+    ]).then(([recRes, bolRes]) => {
+      if (!active) return;
+      setReceivables(recRes.data || []);
+      setBoletos(bolRes.data || []);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAuthorized, note.id]);
+
+  if (!isAuthorized) return null;
+  const primaryReceivable = receivables[0] || null;
+  const primaryBoleto = boletos[0] || null;
+  const hasAnyLink = Boolean(primaryReceivable || primaryBoleto || note.boletoSummary);
+  if (!hasAnyLink) return null;
+
+  const amount = Number(
+    primaryReceivable?.amount ?? primaryBoleto?.amount ?? note.boletoSummary?.totalAmount ?? 0,
+  );
+  const dueDate =
+    primaryReceivable?.dueDate ?? primaryBoleto?.dueDate ?? note.boletoSummary?.dueDate ?? null;
+  const isPaid =
+    primaryReceivable?.status === "SETTLED" ||
+    primaryReceivable?.status === "PAID" ||
+    primaryBoleto?.status === "LIQUIDADO" ||
+    primaryBoleto?.status === "PAGO" ||
+    note.boletoSummary?.status === "LIQUIDADO" ||
+    note.boletoSummary?.status === "PAGO";
+  const hasBoleto = Boolean(primaryBoleto || primaryReceivable?.boletoId || note.boletoSummary);
+
+  async function handleGenerateBoleto() {
+    setBusy(true);
+    try {
+      if (primaryReceivable) {
+        await generateBoletoFromReceivable(primaryReceivable.id);
+      } else {
+        await issueBoletos({
+          nfeDocumentId: note.id,
+          nfeNumber: note.numero != null ? String(note.numero) : undefined,
+          clientId: note.destinatarioId || undefined,
+          clientName: note.destinatarioNome || "Destinatário NF-e",
+          clientDocument: note.destinatarioCnpj || note.destinatarioCpf || undefined,
+          amount,
+          dueDate: dueDate || new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10),
+        });
+      }
+      notify({ title: "Boleto gerado com sucesso", tone: "success" });
+      const [recRes, bolRes] = await Promise.all([
+        listFinanceReceivables({ nfeDocumentId: note.id }).catch(() => ({ data: [] as ReceivableRecord[] })),
+        listBoletos({ nfeDocumentId: note.id }).catch(() => ({ data: [] as BoletoRecord[] })),
+      ]);
+      setReceivables(recRes.data || []);
+      setBoletos(bolRes.data || []);
+    } catch (err) {
+      notify({
+        title: "Erro ao gerar boleto",
+        description: err instanceof Error ? err.message : "Tente novamente.",
+        tone: "error",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 rounded-lg border border-[#9ccc8c] bg-[#f4fbef] p-4 text-[12px]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-[14px] font-extrabold text-[#0f172a]">Financeiro</h3>
+            {isPaid && (
+              <span className="inline-flex items-center rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
+                Pago
+              </span>
+            )}
+          </div>
+          <p className="font-bold text-[#166a00]">
+            Conta a Receber criada: {formatCurrency(amount)} - Vencimento{" "}
+            {dueDate ? formatDateDisplay(dueDate) : "—"}
+          </p>
+          {hasBoleto && (
+            <p className="text-[11px] text-[#334155]">
+              Boleto vinculado: <strong>{primaryBoleto?.status || note.boletoSummary?.status || "Emitido"}</strong>
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/financeiro/contas-receber"
+            className="inline-flex h-8 items-center rounded-md border border-[#166a00] bg-white px-3 text-[11px] font-extrabold text-[#166a00] hover:bg-[#e9f8e6]"
+          >
+            Ver conta
+          </Link>
+          {!isPaid && !hasBoleto && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleGenerateBoleto()}
+              className="inline-flex h-8 items-center rounded-md bg-[#166a00] px-3 text-[11px] font-extrabold text-white hover:bg-[#125500] disabled:opacity-50"
+            >
+              {busy ? "Gerando..." : "Gerar Boleto"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 

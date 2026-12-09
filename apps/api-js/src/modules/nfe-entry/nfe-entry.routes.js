@@ -18,6 +18,8 @@ import { asyncHandler, sendSuccess } from "../../utils/response.js";
 import { writeAudit } from "../audit/audit.service.js";
 import { buildIncomingInventoryPlan, incomingInventoryReadiness, validateIncomingPayableInstallments } from "./nfe-entry-rules.js";
 import { calculateAllocation, confirmAllocation, getAllocation, removeNfeLink, resetAllocation } from "./cte-allocation-service.js";
+import { importCteXml } from "../../services/document-link.service.js";
+import { createAutoFinanceFromCte, createAutoPayableFromNfeEntry } from "../finance/finance.service.js";
 
 export const nfeEntryRouter = Router({ mergeParams: true });
 export const cteEntryRouter = Router({ mergeParams: true });
@@ -851,15 +853,17 @@ nfeEntryRouter.post(
       source: "XML_IMPORTADO",
       userId: request.user.id,
     });
+    const autoPayable = await createAutoPayableFromNfeEntry(request.company.id, entry).catch(() => null);
     await writeAudit({
       request,
       action: "nfe_entry.imported",
       companyId: request.company.id,
       entityType: "NfeEntry",
       entityId: entry.id,
-      metadata: { accessKey: entry.accessKey },
+      metadata: { accessKey: entry.accessKey, autoPayableId: autoPayable?.id || null },
     });
-    sendSuccess(response, { data: serializeEntry(entry), message: "XML importado com sucesso." }, 201);
+    const refreshedEntry = autoPayable ? await findEntry(request.company.id, entry.id) : entry;
+    sendSuccess(response, { data: serializeEntry(refreshedEntry), payable: autoPayable, message: "XML importado com sucesso." }, 201);
   }),
 );
 
@@ -1194,6 +1198,45 @@ cteEntryRouter.get(
       prisma.cteEntry.count({ where }),
     ]);
     sendSuccess(response, { data: data.map(serializeCte), pagination: paginationMeta(page, pageSize, total) });
+  }),
+);
+
+cteEntryRouter.post(
+  "/import-xml",
+  rateLimit({ key: "cte-entry-import", max: 30 }),
+  xmlUpload.single("xml"),
+  asyncHandler(async (request, response) => {
+    const xml = request.file?.buffer?.toString("utf8") || request.body?.xml;
+    if (!xml) throw new AppError("Envie o XML do CT-e.", "CTE_ENTRY_XML_REQUIRED", 422);
+    const result = await importCteXml(request.company.id, xml);
+    const cteEntry = await createOrUpdateCteEntryFromTransport(request.company.id, result.cte.id);
+    const payable = await createAutoFinanceFromCte(
+      request.company.id,
+      {
+        ...(cteEntry || result.cte),
+        carrierName: cteEntry?.carrierName || result.cte.issuerName,
+        carrierCnpj: cteEntry?.carrierCnpj || result.cte.issuerCnpj,
+        freightAmount: Number(cteEntry?.freightAmount ?? result.cte.totalAmount ?? 0),
+      },
+      "PAYABLE",
+    ).catch(() => null);
+    await writeAudit({
+      request,
+      action: "cte_entry.imported",
+      companyId: request.company.id,
+      entityType: "CteEntry",
+      entityId: cteEntry?.id || result.cte.id,
+      metadata: { accessKey: result.cte.accessKey, payableId: payable?.id || null },
+    });
+    sendSuccess(
+      response,
+      {
+        data: cteEntry ? serializeCte(cteEntry) : { ...result.cte, rawXml: undefined },
+        payable,
+        message: "CT-e de terceiro importado e conta a pagar criada.",
+      },
+      201,
+    );
   }),
 );
 
