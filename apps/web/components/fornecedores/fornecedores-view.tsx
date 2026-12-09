@@ -20,8 +20,9 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { notify } from "@/components/toast-viewport";
+import { ApiError } from "@/lib/api";
 import { maskCnpj, maskCpf, formatPhone } from "@/lib/utils";
-import { deleteFornecedor, listFornecedores } from "@/lib/services/fornecedor-service";
+import { deleteFornecedor, listFornecedores, updateFornecedor } from "@/lib/services/fornecedor-service";
 import type { Fornecedor } from "@/lib/fornecedor-types";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -36,6 +37,11 @@ export function FornecedoresView() {
   const [searchResponded, setSearchResponded] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<Fornecedor | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [linkedDeleteTarget, setLinkedDeleteTarget] = useState<{
+    fornecedor: Fornecedor;
+    message: string;
+  } | null>(null);
+  const [inactivatingLinked, setInactivatingLinked] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchItems = useCallback(async (q?: string) => {
@@ -82,16 +88,54 @@ export function FornecedoresView() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget;
     setDeleting(true);
     try {
-      await deleteFornecedor(deleteTarget.id);
+      await deleteFornecedor(target.id);
       notify({ title: "Fornecedor excluído com sucesso", tone: "success" });
       setDeleteTarget(null);
       fetchItems(search.trim() || undefined);
-    } catch {
-      notify({ title: "Erro ao excluir fornecedor", tone: "error" });
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        (err.code === "SUPPLIER_HAS_LINKED_RECORDS" || !err.code)
+      ) {
+        setDeleteTarget(null);
+        setLinkedDeleteTarget({
+          fornecedor: target,
+          message:
+            err.message ||
+            "Este fornecedor possui contas a pagar, NF-es ou CT-es vinculados e não pode ser excluído definitivamente.",
+        });
+      } else {
+        notify({
+          title: "Erro ao excluir fornecedor",
+          description: err instanceof Error ? err.message : undefined,
+          tone: "error",
+        });
+      }
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleInactivateLinkedSupplier = async () => {
+    if (!linkedDeleteTarget) return;
+    setInactivatingLinked(true);
+    try {
+      await updateFornecedor(linkedDeleteTarget.fornecedor.id, { ativo: false });
+      notify({ title: "Fornecedor inativado com sucesso", tone: "success" });
+      setLinkedDeleteTarget(null);
+      fetchItems(search.trim() || undefined);
+    } catch (err) {
+      notify({
+        title: "Erro ao inativar fornecedor",
+        description: err instanceof Error ? err.message : undefined,
+        tone: "error",
+      });
+    } finally {
+      setInactivatingLinked(false);
     }
   };
 
@@ -233,6 +277,43 @@ export function FornecedoresView() {
           <div className="mt-6 flex items-center justify-end gap-3">
             <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancelar</Button>
             <Button variant="danger" onClick={handleDelete} disabled={deleting}>{deleting ? "Excluindo..." : "Excluir"}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!linkedDeleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !inactivatingLinked) setLinkedDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>Fornecedor possui registros vinculados</DialogTitle>
+          <DialogDescription>
+            {linkedDeleteTarget?.message}
+          </DialogDescription>
+          <p className="mt-3 text-xs text-subtle">
+            Para preservar a integridade fiscal e financeira de{" "}
+            <strong className="text-ink">
+              {linkedDeleteTarget ? displayNome(linkedDeleteTarget.fornecedor) : ""}
+            </strong>
+            , você pode inativá-lo em vez de excluí-lo.
+          </p>
+          <div className="mt-6 flex items-center justify-end gap-3">
+            <Button
+              variant="outline"
+              onClick={() => setLinkedDeleteTarget(null)}
+              disabled={inactivatingLinked}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleInactivateLinkedSupplier}
+              disabled={inactivatingLinked}
+            >
+              {inactivatingLinked ? "Inativando..." : "Inativar fornecedor"}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

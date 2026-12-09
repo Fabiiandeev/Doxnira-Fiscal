@@ -190,6 +190,26 @@ export type AccountantFinanceReadonlyResponse = {
     settledAt: string | null;
     settlementMethod: string | null;
     boletoId: string | null;
+    nfeDocumentId?: string | null;
+    nfeNumber?: string | null;
+    cteEntryId?: string | null;
+    cteNumber?: string | null;
+    boletoStatus?: string | null;
+  }>;
+  payables?: Array<{
+    id: string;
+    supplierName: string | null;
+    supplierCnpj?: string | null;
+    description?: string | null;
+    category?: string | null;
+    cteEntryId?: string | null;
+    cteNumber?: string | null;
+    nfeEntryId?: string | null;
+    nfeNumber?: string | null;
+    dueDate: string;
+    status: string;
+    amount: number;
+    paidAt?: string | null;
   }>;
   boletos: Array<{
     id: string;

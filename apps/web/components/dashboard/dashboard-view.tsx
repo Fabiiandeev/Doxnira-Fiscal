@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getCompanyId } from "@/lib/api";
 import { getDashboard } from "@/lib/services/dashboard-service";
+import { getFinanceSummary } from "@/lib/services/finance-service";
 import { listBoletos } from "@/lib/services/nfe-boleto-service";
 import { formatCurrency, formatDate, maskCnpj, normalizePtBrText } from "@/lib/utils";
 
@@ -66,6 +67,13 @@ export function DashboardView() {
     refetchInterval: 60_000,
     retry: false,
   });
+  const financeSummaryQuery = useQuery({
+    queryKey: ["finance-summary", companyId],
+    queryFn: () => getFinanceSummary(),
+    enabled: Boolean(companyId),
+    refetchInterval: 60_000,
+    retry: false,
+  });
 
   if (query.isLoading) {
     return <div className="h-[760px] animate-pulse rounded-2xl bg-white/60" />;
@@ -87,7 +95,17 @@ export function DashboardView() {
   const overdueAmount = boletoSummary?.overdueAmount ?? 0;
   const settledTodayCount = boletoSummary?.settledTodayCount ?? 0;
   const settledTodayAmount = boletoSummary?.settledTodayAmount ?? 0;
-  const overdueAndSoonCount = overdueCount + dueSoonCount;
+  const fin = financeSummaryQuery.data;
+  const payablesOverdue = (fin?.payablesOverdueCount ?? 0) > 0 || (fin?.payablesOverdueAmount ?? 0) > 0;
+  const recDueOrOverdueAmount =
+    (fin?.receivablesDueTodayAmount ?? 0) + (fin?.receivablesOverdueAmount ?? 0);
+  const payDueOrOverdueAmount =
+    (fin?.payablesDueTodayAmount ?? 0) + (fin?.payablesOverdueAmount ?? 0);
+  const boletosDueSoonCountVal = fin?.boletosDueSoonCount ?? dueSoonCount;
+  const boletosDueSoonAmountVal = fin?.boletosDueSoonAmount ?? overdueAmount;
+  const boletosSettledCountVal = fin?.boletosSettledTodayCount ?? settledTodayCount;
+  const boletosSettledAmountVal = fin?.boletosSettledTodayAmount ?? settledTodayAmount;
+  const monthBalanceVal = fin?.monthBalance ?? 0;
 
   const quickShortcuts = [
     { label: "Emitir NF-e", href: "/emitir-nota", icon: FileOutput, tone: "bg-lime/25 text-ink" },
@@ -152,59 +170,123 @@ export function DashboardView() {
         ))}
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2">
-        <Link href="/boletos" className="block">
-          <Card className="group p-4 transition hover:-translate-y-0.5 hover:border-amber-300">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600">
-                  <Clock3 className="h-5 w-5" />
-                </span>
-                <div>
-                  <p className="text-[10px] font-bold text-subtle">Boletos vencendo / vencidos</p>
-                  <p className="mt-1 text-xl font-extrabold text-ink">
-                    {boletosQuery.isLoading ? "..." : overdueAndSoonCount}
-                    <span className="ml-2 text-xs font-bold text-amber-700">
-                      ({overdueCount} vencidos · {dueSoonCount} nos próximos 7 dias)
-                    </span>
-                  </p>
-                  <p className="mt-1 text-[10px] font-semibold text-subtle">
-                    Em atraso: <strong className="text-red-600">{formatCurrency(overdueAmount)}</strong> · A receber total:{" "}
-                    <strong>{formatCurrency(boletoSummary?.toReceiveAmount ?? 0)}</strong>
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[10px] font-extrabold text-amber-700">
-                Gerenciar boletos <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+      {/* Seção Financeira (5 cards) */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <Link href="/financeiro/contas-receber" className="block">
+          <Card className="group h-full p-4 transition hover:-translate-y-0.5 hover:border-emerald-300">
+            <div className="flex items-start justify-between gap-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                <CircleDollarSign className="h-4 w-4" />
               </span>
+              <ArrowRight className="h-3.5 w-3.5 text-subtle transition group-hover:translate-x-0.5" />
             </div>
+            <p className="mt-2.5 text-[10px] font-bold text-subtle">A Receber Hoje / Vencido</p>
+            <p className="mt-1 truncate text-lg font-extrabold text-ink">
+              {financeSummaryQuery.isLoading ? "..." : formatCurrency(recDueOrOverdueAmount)}
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-subtle">
+              Hoje: {fin?.receivablesDueTodayCount ?? 0} · Vencidos:{" "}
+              <strong className={(fin?.receivablesOverdueCount ?? 0) > 0 ? "text-rose-600" : ""}>
+                {fin?.receivablesOverdueCount ?? 0}
+              </strong>
+            </p>
+          </Card>
+        </Link>
+
+        <Link href="/financeiro/contas-pagar" className="block">
+          <Card
+            className={`group h-full p-4 transition hover:-translate-y-0.5 ${
+              payablesOverdue
+                ? "border-rose-300 bg-rose-50/40 hover:border-rose-400"
+                : "hover:border-amber-300"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+                  payablesOverdue ? "bg-rose-100 text-rose-600" : "bg-amber-50 text-amber-600"
+                }`}
+              >
+                <CreditCard className="h-4 w-4" />
+              </span>
+              <ArrowRight className="h-3.5 w-3.5 text-subtle transition group-hover:translate-x-0.5" />
+            </div>
+            <p className={`mt-2.5 text-[10px] font-bold ${payablesOverdue ? "text-rose-700" : "text-subtle"}`}>
+              A Pagar Hoje / Vencido
+            </p>
+            <p className={`mt-1 truncate text-lg font-extrabold ${payablesOverdue ? "text-rose-700" : "text-ink"}`}>
+              {financeSummaryQuery.isLoading ? "..." : formatCurrency(payDueOrOverdueAmount)}
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-subtle">
+              Hoje: {fin?.payablesDueTodayCount ?? 0} · Vencidos:{" "}
+              <strong className={payablesOverdue ? "text-rose-600" : ""}>
+                {fin?.payablesOverdueCount ?? 0}
+              </strong>
+            </p>
           </Card>
         </Link>
 
         <Link href="/boletos" className="block">
-          <Card className="group p-4 transition hover:-translate-y-0.5 hover:border-emerald-300">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
-                  <Barcode className="h-5 w-5" />
-                </span>
-                <div>
-                  <p className="text-[10px] font-bold text-subtle">Boletos liquidados hoje</p>
-                  <p className="mt-1 text-xl font-extrabold text-ink">
-                    {boletosQuery.isLoading ? "..." : formatCurrency(settledTodayAmount)}
-                    <span className="ml-2 text-xs font-bold text-emerald-700">
-                      ({settledTodayCount} {settledTodayCount === 1 ? "boleto" : "boletos"})
-                    </span>
-                  </p>
-                  <p className="mt-1 text-[10px] font-semibold text-subtle">
-                    Total emitidos na empresa: <strong>{boletoSummary?.total ?? 0}</strong> · Baixa automática via webhook
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-extrabold text-emerald-700">
-                Ver cobranças <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+          <Card className="group h-full p-4 transition hover:-translate-y-0.5 hover:border-amber-300">
+            <div className="flex items-start justify-between gap-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600">
+                <Clock3 className="h-4 w-4" />
               </span>
+              <ArrowRight className="h-3.5 w-3.5 text-subtle transition group-hover:translate-x-0.5" />
             </div>
+            <p className="mt-2.5 text-[10px] font-bold text-subtle">Boletos a Vencer</p>
+            <p className="mt-1 truncate text-lg font-extrabold text-ink">
+              {financeSummaryQuery.isLoading && boletosQuery.isLoading ? "..." : boletosDueSoonCountVal}
+              <span className="ml-1.5 text-xs font-bold text-amber-700">
+                ({formatCurrency(boletosDueSoonAmountVal)})
+              </span>
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-subtle">
+              Em atraso: <strong className="text-rose-600">{overdueCount}</strong>
+            </p>
+          </Card>
+        </Link>
+
+        <Link href="/boletos" className="block">
+          <Card className="group h-full p-4 transition hover:-translate-y-0.5 hover:border-emerald-300">
+            <div className="flex items-start justify-between gap-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+                <Barcode className="h-4 w-4" />
+              </span>
+              <ArrowRight className="h-3.5 w-3.5 text-subtle transition group-hover:translate-x-0.5" />
+            </div>
+            <p className="mt-2.5 text-[10px] font-bold text-subtle">Boletos Liquidados Hoje</p>
+            <p className="mt-1 truncate text-lg font-extrabold text-emerald-700">
+              {financeSummaryQuery.isLoading && boletosQuery.isLoading
+                ? "..."
+                : formatCurrency(boletosSettledAmountVal)}
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-subtle">
+              {boletosSettledCountVal} {boletosSettledCountVal === 1 ? "boleto" : "boletos"} · Webhook
+            </p>
+          </Card>
+        </Link>
+
+        <Link href="/financeiro/fluxo-caixa" className="block">
+          <Card className="group h-full p-4 transition hover:-translate-y-0.5 hover:border-indigo-300">
+            <div className="flex items-start justify-between gap-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
+                <FileBarChart className="h-4 w-4" />
+              </span>
+              <ArrowRight className="h-3.5 w-3.5 text-subtle transition group-hover:translate-x-0.5" />
+            </div>
+            <p className="mt-2.5 text-[10px] font-bold text-subtle">Saldo do Mês</p>
+            <p
+              className={`mt-1 truncate text-lg font-extrabold ${
+                monthBalanceVal >= 0 ? "text-emerald-700" : "text-rose-600"
+              }`}
+            >
+              {financeSummaryQuery.isLoading ? "..." : formatCurrency(monthBalanceVal)}
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-subtle">
+              Entradas {formatCurrency(fin?.monthInflows ?? 0)} · Saídas{" "}
+              {formatCurrency(fin?.monthOutflows ?? 0)}
+            </p>
           </Card>
         </Link>
       </div>

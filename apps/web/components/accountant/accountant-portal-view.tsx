@@ -705,11 +705,12 @@ export function AccountantPortalView() {
                 <Card className="p-5 space-y-3">
                   <h3 className="text-base font-semibold">Contas a Receber ({financeQuery.data.receivables.length})</h3>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
+                    <table className="w-full min-w-[680px] text-sm">
                       <thead>
                         <tr className="border-b text-left text-xs text-muted-foreground">
                           <th className="py-2 pr-3">Cliente</th>
                           <th className="py-2 pr-3">Descrição</th>
+                          <th className="py-2 pr-3">Vínculos (NF-e / CT-e / Boleto)</th>
                           <th className="py-2 pr-3">Vencimento</th>
                           <th className="py-2 pr-3">Status</th>
                           <th className="py-2 text-right">Valor</th>
@@ -718,7 +719,7 @@ export function AccountantPortalView() {
                       <tbody>
                         {financeQuery.data.receivables.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="py-5 text-center text-muted-foreground">
+                            <td colSpan={6} className="py-5 text-center text-muted-foreground">
                               Nenhuma conta a receber registrada.
                             </td>
                           </tr>
@@ -727,11 +728,85 @@ export function AccountantPortalView() {
                             <tr key={rec.id} className="border-b last:border-0">
                               <td className="py-2 pr-3 font-medium">{rec.clientName}</td>
                               <td className="py-2 pr-3">{rec.description}</td>
+                              <td className="py-2 pr-3">
+                                <div className="flex flex-wrap gap-1">
+                                  {rec.nfeNumber || rec.nfeDocumentId ? (
+                                    <Badge variant="info">NF-e {rec.nfeNumber || "vinculada"}</Badge>
+                                  ) : null}
+                                  {rec.cteNumber || rec.cteEntryId ? (
+                                    <Badge variant="warning">CT-e {rec.cteNumber || "vinculado"}</Badge>
+                                  ) : null}
+                                  {rec.boletoId ? (
+                                    <Badge variant="outline">
+                                      Boleto{rec.boletoStatus ? `: ${rec.boletoStatus}` : ""}
+                                    </Badge>
+                                  ) : null}
+                                  {!rec.nfeNumber && !rec.nfeDocumentId && !rec.cteNumber && !rec.cteEntryId && !rec.boletoId ? (
+                                    <span className="text-xs text-muted-foreground">Manual</span>
+                                  ) : null}
+                                </div>
+                              </td>
                               <td className="py-2 pr-3">{formatDate(rec.dueDate)}</td>
                               <td className="py-2 pr-3">
                                 <Badge variant="outline">{rec.status}</Badge>
                               </td>
                               <td className="py-2 text-right font-medium">{formatCurrency(rec.amount)}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+
+                {/* Contas a Pagar (Somente Leitura) */}
+                <Card className="p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-base font-semibold">
+                      Contas a Pagar (Somente Leitura) ({(financeQuery.data.payables ?? []).length})
+                    </h3>
+                    <Badge variant="outline">Somente Leitura</Badge>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[680px] text-sm">
+                      <thead>
+                        <tr className="border-b text-left text-xs text-muted-foreground">
+                          <th className="py-2 pr-3">Fornecedor</th>
+                          <th className="py-2 pr-3">Documento (CT-e / NF-e)</th>
+                          <th className="py-2 pr-3">Categoria</th>
+                          <th className="py-2 pr-3">Vencimento</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2 text-right">Valor</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(financeQuery.data.payables ?? []).length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-5 text-center text-muted-foreground">
+                              Nenhuma conta a pagar registrada.
+                            </td>
+                          </tr>
+                        ) : (
+                          (financeQuery.data.payables ?? []).map((pay) => (
+                            <tr key={pay.id} className="border-b last:border-0">
+                              <td className="py-2 pr-3 font-medium">
+                                {pay.supplierName || "Fornecedor não informado"}
+                              </td>
+                              <td className="py-2 pr-3">
+                                {pay.cteNumber || pay.cteEntryId ? (
+                                  <Badge variant="warning">CT-e {pay.cteNumber || "frete"}</Badge>
+                                ) : pay.nfeNumber || pay.nfeEntryId ? (
+                                  <Badge variant="info">NF-e {pay.nfeNumber || "entrada"}</Badge>
+                                ) : (
+                                  <Badge variant="neutral">Manual</Badge>
+                                )}
+                              </td>
+                              <td className="py-2 pr-3">{pay.category || "Outros"}</td>
+                              <td className="py-2 pr-3">{formatDate(pay.dueDate)}</td>
+                              <td className="py-2 pr-3">
+                                <Badge variant="outline">{pay.status}</Badge>
+                              </td>
+                              <td className="py-2 text-right font-medium">{formatCurrency(pay.amount)}</td>
                             </tr>
                           ))
                         )}

@@ -17,6 +17,13 @@ import { signNfeXml } from "../../services/xml-signature.service.js";
 import { healSefazRejectionWithAuditor, prevalidateXmlWithAuditor } from "../../services/fiscal-auditor-bridge.service.js";
 import { asyncHandler, sendSuccess } from "../../utils/response.js";
 import { getBoletoSummariesByNfeIds } from "../boletos/boleto.service.js";
+import {
+  createAutoReceivableFromNfe,
+  handleNfeCanceledFinance,
+  handleNfeCceValueChange,
+  serializeBoletoBasic,
+  serializeReceivableRich,
+} from "../finance/finance.service.js";
 
 export const nfeRouter = Router();
 
@@ -2026,7 +2033,10 @@ async function updateMockAuthorizationStage({ request, noteId, emitter, accessKe
     return nextBilling;
   });
 
-  return { note: await findNfeOrThrow(request.company.id, noteId, true), billing };
+  const authorizedNote = await findNfeOrThrow(request.company.id, noteId, true);
+  await createAutoReceivableFromNfe(request.company.id, authorizedNote).catch(() => null);
+
+  return { note: authorizedNote, billing };
 }
 
 nfeRouter.get(
@@ -3260,6 +3270,105 @@ nfeRouter.delete(
   }),
 );
 
+nfeRouter.post(
+  "/:nfeId/cancel",
+  asyncHandler(async (request, response) => {
+    const note = await findNfeOrThrow(request.company.id, request.params.nfeId, true);
+    if (note.status === "CANCELADA") {
+      throw new AppError("Esta NF-e já está cancelada.", "NFE_ALREADY_CANCELED", 409);
+    }
+    const reason = String(
+      request.body?.reason || request.body?.justificativa || request.body?.motivo || "",
+    ).trim();
+    if (reason.length < 15) {
+      throw new AppError(
+        "O cancelamento exige justificativa com pelo menos 15 caracteres.",
+        "NFE_CANCEL_REASON_INVALID",
+        422,
+      );
+    }
+
+    const updated = await prisma.nfeDocument.update({
+      where: { id: note.id },
+      data: {
+        status: "CANCELADA",
+        justificativa: reason,
+        xMotivo: `Cancelada: ${reason}`.slice(0, 500),
+        logs: {
+          create: {
+            companyId: request.company.id,
+            userId: request.user.id,
+            action: "nfe.canceled",
+            details: { reason },
+          },
+        },
+      },
+      include: {
+        totals: true,
+        items: { where: { deletedAt: null }, orderBy: { itemNumber: "asc" } },
+        billing: { include: { installments: true } },
+      },
+    });
+
+    const finance = await handleNfeCanceledFinance(request.company.id, updated, reason);
+
+    sendSuccess(response, {
+      data: toListItem(updated),
+      finance,
+      message: finance.paidConflict
+        ? "NF-e cancelada. Atenção: existe boleto/recebível já pago — alerta criado para estorno manual."
+        : "NF-e cancelada e títulos em aberto cancelados automaticamente.",
+    });
+  }),
+);
+
+nfeRouter.post(
+  "/:nfeId/cce",
+  asyncHandler(async (request, response) => {
+    const note = await findNfeOrThrow(request.company.id, request.params.nfeId, true);
+    if (note.status !== "AUTORIZADA") {
+      throw new AppError("Somente NF-e autorizada pode receber Carta de Correção.", "NFE_NOT_AUTHORIZED", 409);
+    }
+    const correctionText = String(
+      request.body?.correctionText || request.body?.xCorrecao || request.body?.texto || "",
+    ).trim();
+    if (correctionText.length < 15) {
+      throw new AppError(
+        "A Carta de Correção exige texto com pelo menos 15 caracteres.",
+        "NFE_CCE_TEXT_INVALID",
+        422,
+      );
+    }
+
+    const newAmountRaw = request.body?.newAmount ?? request.body?.novoValor ?? null;
+    const newAmount = newAmountRaw != null && newAmountRaw !== "" ? Number(newAmountRaw) : null;
+
+    await prisma.nfeLog.create({
+      data: {
+        nfeDocumentId: note.id,
+        companyId: request.company.id,
+        userId: request.user.id,
+        action: "nfe.cce",
+        details: {
+          correctionText,
+          newAmount: Number.isFinite(newAmount) && newAmount > 0 ? newAmount : null,
+        },
+      },
+    });
+
+    let finance = null;
+    if (Number.isFinite(newAmount) && newAmount > 0) {
+      finance = await handleNfeCceValueChange(request.company.id, note, newAmount, correctionText);
+    }
+
+    sendSuccess(response, {
+      data: toListItem(note),
+      finance,
+      message: "Carta de Correção (CC-e) registrada com sucesso.",
+    });
+  }),
+);
+
 nfeRouter.get(
   "/:nfeId",
   asyncHandler(async (request, response) => {
@@ -3284,15 +3393,26 @@ nfeRouter.get(
       },
     });
     if (!note) throw new AppError("NF-e nao encontrada.", "NFE_NOT_FOUND", 404);
-    const [emitente, boletoSummaries] = await Promise.all([
+    const [emitente, boletoSummaries, linkedReceivables, linkedBoletos] = await Promise.all([
       loadCompanyEmitter(request.company.id),
       getBoletoSummariesByNfeIds(request.company.id, [note.id]),
+      prisma.receivable.findMany({
+        where: { companyId: request.company.id, nfeDocumentId: note.id },
+        include: { boleto: true },
+        orderBy: { dueDate: "asc" },
+      }),
+      prisma.boleto.findMany({
+        where: { companyId: request.company.id, nfeDocumentId: note.id },
+        orderBy: [{ installmentNumber: "asc" }, { createdAt: "desc" }],
+      }),
     ]);
     sendSuccess(response, {
       data: {
         ...note,
         emitente,
         boletoSummary: boletoSummaries.get(note.id) || null,
+        receivables: linkedReceivables.map((r) => serializeReceivableRich(r)),
+        boletos: linkedBoletos.map((b) => serializeBoletoBasic(b)),
       },
     });
   }),

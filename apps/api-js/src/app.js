@@ -52,6 +52,7 @@ import { subscriptionRouter, internalSubscriptionRouter } from "./modules/subscr
 import { marketingRouter } from "./modules/marketing/marketing.routes.js";
 import { fiscalAiCompanyRouter, fiscalAuditorRouter } from "./routes/fiscal-auditor.routes.js";
 import { boletosRouter, boletoWebhookRouter, receivablesRouter } from "./modules/boletos/boleto.routes.js";
+import { financeRouter, payablesRouter } from "./modules/finance/finance.routes.js";
 
 export const app = express();
 const allowedOrigins = env.CORS_ORIGIN.split(",").map((origin) => origin.trim());
@@ -109,9 +110,12 @@ companyApiRouter.use("/:companyId/nfe-validation", nfeValidationRouter);
 companyApiRouter.use("/:companyId/nfe", nfeRouter);
 companyApiRouter.use("/:companyId/nfe-entry", nfeEntryRouter);
 companyApiRouter.use("/:companyId/cte-entry", cteEntryRouter);
+companyApiRouter.use("/:companyId/cte-entries", cteEntryRouter);
 companyApiRouter.use("/:companyId/mdfe", mdfeRouter);
 companyApiRouter.use("/:companyId/boletos", boletosRouter);
 companyApiRouter.use("/:companyId/receivables", receivablesRouter);
+companyApiRouter.use("/:companyId/finance", financeRouter);
+companyApiRouter.use("/:companyId/payables", payablesRouter);
 companyApiRouter.use("/:companyId/fiscal-ai", fiscalAiCompanyRouter);
 companyApiRouter.use("/:companyId/accountant-links", companyAccountantLinksRouter);
 companyApiRouter.use("/:companyId", companyDocumentRequestsRouter);

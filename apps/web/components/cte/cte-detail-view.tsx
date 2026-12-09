@@ -1,11 +1,12 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Download, FileArchive, Link2, Send } from "lucide-react";
+import { ArrowLeft, Banknote, Barcode, CreditCard, Download, FileArchive, Link2, Send } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,11 @@ import {
   getLinkedNfe,
   registerCteEvent,
 } from "@/lib/services/cte-service";
+import {
+  generateBoletoFromReceivable,
+  listPayables,
+  listReceivables,
+} from "@/lib/services/finance-service";
 import { formatCurrency, formatDate, maskCnpj } from "@/lib/utils";
 
 export function CteDetailView({ id }: { id: string }) {
@@ -24,6 +30,25 @@ export function CteDetailView({ id }: { id: string }) {
   const cte = useQuery({ queryKey: ["cte", id], queryFn: () => getCte(id) });
   const links = useQuery({ queryKey: ["cte-linked-nfe", id], queryFn: () => getLinkedNfe(id) });
   const xml = useQuery({ queryKey: ["cte-xml", id], queryFn: () => getCteXml(id), enabled: false });
+  const linkedReceivables = useQuery({
+    queryKey: ["cte-receivables", id],
+    queryFn: () => listReceivables({ cteEntryId: id }),
+    retry: false,
+  });
+  const linkedPayables = useQuery({
+    queryKey: ["cte-payables", id],
+    queryFn: () => listPayables({ cteEntryId: id }),
+    retry: false,
+  });
+
+  const generateBoletoMutation = useMutation({
+    mutationFn: (receivableId: string) => generateBoletoFromReceivable(receivableId),
+    onSuccess: () => {
+      setFeedback("Boleto gerado com sucesso para a conta a receber do CT-e.");
+      queryClient.invalidateQueries({ queryKey: ["cte-receivables", id] });
+    },
+    onError: (err: Error) => setFeedback(err.message || "Falha ao gerar boleto do CT-e."),
+  });
 
   const [eventType, setEventType] = useState<"110111" | "110110" | "610110">("110111");
   const [justification, setJustification] = useState("");
@@ -87,6 +112,101 @@ export function CteDetailView({ id }: { id: string }) {
         </Button>
       </div>
       {feedback && <p role="status" className="mb-3 text-xs font-semibold text-subtle">{feedback}</p>}
+      {(() => {
+        const recList = linkedReceivables.data?.data ?? [];
+        const payList = linkedPayables.data?.data ?? [];
+        if (recList.length === 0 && payList.length === 0) return null;
+        return (
+          <div className="mb-4 grid gap-3 md:grid-cols-2">
+            {recList.length > 0 && (() => {
+              const firstRec = recList[0];
+              const totalRec = recList.reduce((acc, r) => acc + Number(r.amount || 0), 0);
+              const isPaid = firstRec.status === "SETTLED" || firstRec.status === "PAID";
+              return (
+                <Card className="p-4 border-emerald-200 bg-emerald-50/40">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <Link href="/financeiro/contas-receber" className="group flex items-start gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700">
+                        <Banknote className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs font-extrabold text-ink group-hover:underline">
+                            A Receber
+                          </p>
+                          <Badge variant={isPaid ? "success" : "info"}>
+                            {isPaid ? "Pago" : firstRec.status}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-base font-extrabold text-emerald-800">
+                          {formatCurrency(totalRec)}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-subtle">
+                          Vencimento: {formatDate(firstRec.dueDate)}
+                          {recList.length > 1 ? ` · ${recList.length} títulos` : ""}
+                        </p>
+                      </div>
+                    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link href="/financeiro/contas-receber">
+                        <Button size="sm" variant="outline">Ver conta</Button>
+                      </Link>
+                      {!isPaid && !firstRec.boletoId && (
+                        <Button
+                          size="sm"
+                          variant="lime"
+                          disabled={generateBoletoMutation.isPending}
+                          onClick={() => generateBoletoMutation.mutate(firstRec.id)}
+                        >
+                          <Barcode className="mr-1.5 h-3.5 w-3.5" />
+                          {generateBoletoMutation.isPending ? "Gerando..." : "Gerar Boleto"}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              );
+            })()}
+
+            {payList.length > 0 && (() => {
+              const firstPay = payList[0];
+              const totalPay = payList.reduce((acc, p) => acc + Number(p.amount || 0), 0);
+              const isPaid = firstPay.status === "PAID";
+              return (
+                <Link href="/financeiro/contas-pagar" className="block">
+                  <Card className="p-4 border-amber-200 bg-amber-50/40 transition hover:border-amber-300">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex items-start gap-3">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700">
+                          <CreditCard className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="text-xs font-extrabold text-ink">A Pagar</p>
+                            <Badge variant={isPaid ? "success" : "warning"}>
+                              {isPaid ? "Pago" : firstPay.status}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 text-base font-extrabold text-amber-900">
+                            {formatCurrency(totalPay)}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-subtle">
+                            Vencimento: {formatDate(firstPay.dueDate)}
+                            {payList.length > 1 ? ` · ${payList.length} títulos` : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-extrabold text-amber-800 underline">
+                        Ver em Contas a Pagar →
+                      </span>
+                    </div>
+                  </Card>
+                </Link>
+              );
+            })()}
+          </div>
+        );
+      })()}
       <Card className="p-5">
         <Tabs defaultValue="data">
           <TabsList>

@@ -16,19 +16,19 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **Correções QA V3 (QA-01, QA-02, QA-03 + Itens A e B) concluídas na `master`** e serviços reiniciados para reteste final.
+- **Integração Contas a Pagar/Receber + NF-e + NFC-e + CT-e + Boleto concluída na `master`** (migration `20261209180000_integrate_finance_nfe_cte_boleto` aplicada, builds/testes verdes e fluxos E1–E5 prontos para QA).
 
 ## Onde parei
-- **Última entrega concluída (Correções QA V3):**
-  - **QA-01 (ALTO — Banner Boleto Liquidado):** Causa raiz: `BoletoLiquidationBanner` em `apps/web/components/app-shell.tsx` usava `activeCompany?.id` (sem `activeCompanyId` fallback), omitia o prefixo `"Boleto liquidado! "` e os botões `Ver conta a receber`/`Fechar`, e o sino usava `_count.alerts` histórico. Corrigido em `app-shell.tsx` e `boletos-view.tsx` (`?tab=receivables`).
-  - **QA-02 (MÉDIO — `GET /api/companies/cnpj/:cnpj` 500 e `/companies?new=1`):** Causa raiz: ausência da rota `GET /cnpj/:cnpj` em `companies.routes.js` fazia `"cnpj"` cair em `/:companyId` (UUID inválido → 500), e `CompaniesView` não lia `?new=1`. Corrigido em `companies.routes.js` (reutilizando `lookupCompanyFiscalData` sem tocar na Trava 1) e `companies-view.tsx` / `companies/page.tsx`.
-  - **QA-03 (MÉDIO — Portal do Contador para OWNER + Credencial Contador Demo):** Criado usuário contador demo em `seed-demo-v2.js` (**`contador@doxnira.com.br` / `123456`**, role `ACCOUNTANT`, vinculado à `NS Sistemas Demo Ltda` com as 7 permissões) e adicionada mensagem clara + botão **"Ir para Meu Contador"** para usuários sem vínculo em `accountant-portal-view.tsx`.
-  - **Item A (Mobile 375px):** Ajustados `tabela-acoes.tsx` (`w-10 sm:w-[168px]`), `products-view.tsx`, `clients-view.tsx`, `boletos-view.tsx` e `nota-info-sticky-card.tsx` (zero overflow horizontal).
-  - **Item B (Exclusão destrutiva em Clientes):** Backend (`clients.routes.js`) bloqueia exclusão de cliente com NF-e/boleto vinculado (`409 CLIENT_HAS_LINKED_RECORDS`) e frontend (`clients-view.tsx`) oferece botão **"Inativar cliente"** no modal de confirmação.
+- **Última entrega concluída (Integração Financeira Completa — NF-e, NFC-e, CT-e, Boleto, Pagar, Receber, Fluxo de Caixa, DRE, Dashboard e Portal do Contador):**
+  - **Migration expansiva (39/39):** `apps/api-js/prisma/migrations/20261209180000_integrate_finance_nfe_cte_boleto/migration.sql` e `schema.prisma` (`Payable` com `nfe_entry_id` opcional + `cte_entry_id`/`category`/`cost_center`/`bank_account`/`receipt_url`/`canceled_at`; `Receivable` com `nfe_number`/`nfe_key`/`cte_entry_id`/`source`/`paid_amount`/`settled_via_webhook`; `Boleto` com `cte_entry_id`/`cte_number`).
+  - **Backend (`apps/api-js`):** `modules/finance/finance.service.js`, `modules/finance/finance.routes.js`, `app.js`, `boletos/boleto.service.js`, `boletos/boleto.routes.js`, `nfe/nfe.routes.js`, `cte/cte.routes.js`, `nfe-entry/nfe-entry.routes.js`, `fornecedores/fornecedores.routes.js`, `accountant/accountant-portal.routes.js`.
+  - **Frontend (`apps/web`):** `lib/services/finance-service.ts`, novas rotas `/financeiro/contas-receber`, `/financeiro/contas-pagar`, `/financeiro/fluxo-caixa`, `/financeiro/dre`, sidebar em `app-shell.tsx`, vínculos obrigatórios em `boletos-view.tsx`, card Financeiro em `emitir-nota-view.tsx`, cards A Receber / A Pagar em `cte-detail-view.tsx`, KPIs em `dashboard-view.tsx`, tabela Contas a Pagar somente leitura em `accountant-portal-view.tsx` e trava `409` + inativar em `fornecedores-view.tsx`.
+  - **Validações:** `api-js build` (0 erros), `api-js test:unit` (5/5), `web build` (0 erros), `web test` (36/36), serviços `:3333` e `:3000` ativos (`200`), testes ao vivo E3/E4/E5 + 4 novas telas `/financeiro/*` aprovados.
+- **Entrega anterior (QA V3.1 — 5/5 APROVADO):** [TESTE_QA_V3_1_RETESTE.md](TESTE_QA_V3_1_RETESTE.md).
 - **Credenciais locais de teste (`ns_fiscal_test`):**
   - **Admin / OWNER:** `admin@nssistemas.com.br` / `123456`
   - **Contador Demo (`ACCOUNTANT`):** `contador@doxnira.com.br` / `123456`
-- **Próximo passo exato:** Retestar apenas os 3+2 itens (QA-01, QA-02, QA-03, A e B) e liberar para homologação/produção.
+- **Próximo passo exato:** Devolver para o Agente QA experimentar os fluxos completos E1 a E5.
 
 ## O que falta fazer (V3 — 5 Correções Prioritárias)
 - [x] **Trava 1:** Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)

@@ -2837,28 +2837,41 @@ model StockMovement {
 model Payable {
   id                String    @id @default(uuid()) @db.Uuid
   companyId         String    @map("company_id") @db.Uuid
-  nfeEntryId        String    @map("nfe_entry_id") @db.Uuid
+  nfeEntryId        String?   @map("nfe_entry_id") @db.Uuid
+  cteEntryId        String?   @map("cte_entry_id") @db.Uuid
+  cteNumber         String?   @map("cte_number") @db.VarChar(30)
+  cteKey            String?   @map("cte_key") @db.VarChar(44)
   supplierId        String?   @map("supplier_id") @db.Uuid
   supplierName      String?   @map("supplier_name") @db.VarChar(255)
   supplierCnpj      String?   @map("supplier_cnpj") @db.VarChar(14)
-  installmentNumber String    @map("installment_number") @db.VarChar(20)
+  description       String?   @db.VarChar(255)
+  category          String?   @default("Outros") @db.VarChar(60)
+  costCenter        String?   @map("cost_center") @db.VarChar(80)
+  installmentNumber String    @default("1/1") @map("installment_number") @db.VarChar(20)
   dueDate           DateTime  @map("due_date")
   amount            Decimal   @db.Decimal(15, 2)
   paymentMethod     String?   @map("payment_method") @db.VarChar(60)
+  bankAccount       String?   @map("bank_account") @db.VarChar(120)
+  receiptUrl        String?   @map("receipt_url") @db.VarChar(500)
+  notes             String?   @db.Text
   status            String    @default("OPEN") @db.VarChar(30)
   source            String    @default("NFE_ENTRY") @db.VarChar(30)
   paidAt            DateTime? @map("paid_at")
+  canceledAt        DateTime? @map("canceled_at")
+  cancelReason      String?   @map("cancel_reason") @db.Text
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   company  Company     @relation(fields: [companyId], references: [id])
-  nfeEntry NfeEntry    @relation(fields: [nfeEntryId], references: [id], onDelete: Cascade)
+  nfeEntry NfeEntry?   @relation(fields: [nfeEntryId], references: [id], onDelete: Cascade)
   supplier Fornecedor? @relation(fields: [supplierId], references: [id])
 
   @@unique([nfeEntryId, installmentNumber])
   @@index([companyId, dueDate])
+  @@index([companyId, status])
   @@index([supplierId])
   @@index([nfeEntryId])
+  @@index([cteEntryId])
   @@map("payables")
 }
 
@@ -3199,6 +3212,8 @@ model Boleto {
   providerId        String?   @map("provider_id") @db.VarChar(120)
   nfeDocumentId     String?   @map("nfe_document_id") @db.Uuid
   nfeNumber         String?   @map("nfe_number") @db.VarChar(30)
+  cteEntryId        String?   @map("cte_entry_id") @db.Uuid
+  cteNumber         String?   @map("cte_number") @db.VarChar(30)
   orderId           String?   @map("order_id") @db.VarChar(80)
   clientId          String?   @map("client_id") @db.Uuid
   clientName        String    @map("client_name") @db.VarChar(255)
@@ -3244,6 +3259,7 @@ model Boleto {
   @@index([companyId, status])
   @@index([companyId, dueDate])
   @@index([companyId, nfeDocumentId])
+  @@index([companyId, cteEntryId])
   @@index([companyId, createdAt(sort: Desc)])
   @@index([companyId, nossoNumero])
   @@index([providerId])
@@ -3271,21 +3287,34 @@ model BoletoEvent {
 }
 
 model Receivable {
-  id               String    @id @default(uuid()) @db.Uuid
-  companyId        String    @map("company_id") @db.Uuid
-  boletoId         String?   @map("boleto_id") @db.Uuid
-  nfeDocumentId    String?   @map("nfe_document_id") @db.Uuid
-  orderId          String?   @map("order_id") @db.VarChar(80)
-  clientId         String?   @map("client_id") @db.Uuid
-  clientName       String    @map("client_name") @db.VarChar(255)
-  description      String    @db.VarChar(255)
-  amount           Decimal   @db.Decimal(15, 2)
-  dueDate          DateTime  @map("due_date")
-  status           String    @default("OPEN") @db.VarChar(30)
-  settledAt        DateTime? @map("settled_at")
-  settlementMethod String?   @map("settlement_method") @db.VarChar(60)
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
+  id                String    @id @default(uuid()) @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  boletoId          String?   @map("boleto_id") @db.Uuid
+  nfeDocumentId     String?   @map("nfe_document_id") @db.Uuid
+  nfeNumber         String?   @map("nfe_number") @db.VarChar(30)
+  nfeKey            String?   @map("nfe_key") @db.VarChar(44)
+  cteEntryId        String?   @map("cte_entry_id") @db.Uuid
+  cteNumber         String?   @map("cte_number") @db.VarChar(30)
+  cteKey            String?   @map("cte_key") @db.VarChar(44)
+  orderId           String?   @map("order_id") @db.VarChar(80)
+  clientId          String?   @map("client_id") @db.Uuid
+  clientName        String    @map("client_name") @db.VarChar(255)
+  description       String    @db.VarChar(255)
+  amount            Decimal   @db.Decimal(15, 2)
+  paidAmount        Decimal   @default(0) @map("paid_amount") @db.Decimal(15, 2)
+  dueDate           DateTime  @map("due_date")
+  status            String    @default("OPEN") @db.VarChar(30)
+  source            String    @default("MANUAL") @db.VarChar(40)
+  paymentMethod     String?   @map("payment_method") @db.VarChar(60)
+  bankAccount       String?   @map("bank_account") @db.VarChar(120)
+  receiptUrl        String?   @map("receipt_url") @db.VarChar(500)
+  settledAt         DateTime? @map("settled_at")
+  settlementMethod  String?   @map("settlement_method") @db.VarChar(60)
+  settledViaWebhook Boolean   @default(false) @map("settled_via_webhook")
+  canceledAt        DateTime? @map("canceled_at")
+  cancelReason      String?   @map("cancel_reason") @db.Text
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id])
   boleto  Boleto? @relation(fields: [boletoId], references: [id], onDelete: SetNull)
@@ -3294,6 +3323,7 @@ model Receivable {
   @@index([companyId, dueDate])
   @@index([boletoId])
   @@index([nfeDocumentId])
+  @@index([cteEntryId])
   @@map("receivables")
 }
 
