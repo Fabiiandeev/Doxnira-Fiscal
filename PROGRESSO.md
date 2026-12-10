@@ -16,18 +16,16 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **Escopo Completo + Correção `EMIT-010` concluídos na `master`** — fonte da verdade criada em [ESCOPO_DOXNIRA_FISCAL.md](ESCOPO_DOXNIRA_FISCAL.md).
+- **FASE 1 CONCLUÍDA (E1–E5 5/5 APROVADO)** — pronto para limpeza controlada de dados de teste (com confirmação do dono) e início da **FASE 2** (finalizar parciais: NFS-e, Commerce/Estoque/Compras/Vendas/Automação, Marketplaces ML/Shopee e Usuários/Permissões).
 
 ## Onde parei
-- **Última entrega concluída (Parte 1 `EMIT-010` + Parte 2 `ESCOPO_DOXNIRA_FISCAL.md`):**
-  - **Correção `EMIT-010` + `protocolo` (`apps/api-js/src/modules/nfe/nfe.routes.js`):** `buildValidationPayload` passou a repassar `codigoIbge: emitter?.codigoIbge || null` (com normalização de acentos em `loadCompanyEmitter` sem tocar na Trava 1), e corrigidas 3 ocorrências de `ReferenceError: protocolo is not defined` (`protocolo: protocol`) em `performMockTransmission` / `updateMockAuthorizationStage`.
-  - **Prova ao vivo:** NF-e Mod. 55 R$ 1.000,00 (`PRONTA_TRANSMISSAO` → `AUTORIZADA`, protocolo `135260000000094998`, `Receivable` `NFE_AUTO` `OPEN` criado automaticamente); NFC-e Mod. 65 PIX R$ 100,00 (`PRONTA_TRANSMISSAO` → `AUTORIZADA`, protocolo `135260000000046195`, `Receivable` `NFCE_AUTO` `SETTLED` criado automaticamente); caso negativo sem IBGE válido segue bloqueando (`EMIT-010`/`EMIT-009`).
-  - **Fonte da verdade:** [ESCOPO_DOXNIRA_FISCAL.md](ESCOPO_DOXNIRA_FISCAL.md) criado com todas as 10 seções reais (113 models, 39/39 migrations, rotas, menus, amarrações, travas, testes, pendências de produção, permissões e próximos passos).
-  - **Relatórios QA:** [TESTE_QA_V3_1_RETESTE.md](TESTE_QA_V3_1_RETESTE.md) (5/5) e [TESTE_INTEGRACAO_E1_E5.md](TESTE_INTEGRACAO_E1_E5.md) (E3/E5/Regressão 100%; E1/E2/NFC-e prontos para reteste agora).
+- **Última entrega concluída (FASE 1 — Reteste E1, E2 e NFC-e PIX 100% Aprovado):**
+  - Relatório gravado em [TESTE_INTEGRACAO_E1_E5_RETESTE.md](TESTE_INTEGRACAO_E1_E5_RETESTE.md): E1 (`AUTORIZADA` + `NFE_AUTO` + Boleto `422` → `REGISTRADO` → `boleto_pago` mantém `OPEN` → `boleto_liquidado` vira `SETTLED` + `409 ALREADY_SETTLED_VIA_WEBHOOK`), E2 (cancelamento não pago estorna tudo, cancelamento já pago preserva + alerta `nfe_cancelada_boleto_pago`, CC-e atualiza valor `700 → 750` sem duplicar) e E4 NFC-e PIX R$ 100 (`NFCE_AUTO` nasce `SETTLED`), com delta exato de `+R$ 1.700,00` no Fluxo de Caixa.
+  - [ESCOPO_DOXNIRA_FISCAL.md](ESCOPO_DOXNIRA_FISCAL.md) atualizado com E1, E2 e NFC-e marcados `[x]` TESTADO E APROVADO.
 - **Credenciais locais de teste (`ns_fiscal_test`):**
   - **Admin / OWNER:** `admin@nssistemas.com.br` / `123456`
   - **Contador Demo (`ACCOUNTANT`):** `contador@doxnira.com.br` / `123456`
-- **Próximo passo exato:** QA retestar E1, E2 e NFC-e à vista + verificar `ESCOPO_DOXNIRA_FISCAL.md`.
+- **Próximo passo exato:** Confirmar limpeza dos dados de teste no banco local e iniciar **FASE 2 (2.1 NFS-e → 2.2 Commerce/Operação → 2.3 Marketplaces ML/Shopee → 2.4 Configurações/Usuários)**.
 
 ## O que falta fazer (V3 — 5 Correções Prioritárias)
 - [x] **Trava 1:** Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)

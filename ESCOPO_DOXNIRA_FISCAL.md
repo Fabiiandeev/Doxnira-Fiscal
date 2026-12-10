@@ -2,8 +2,8 @@
 
 - **Data de atualização:** 2026-12-09
 - **Versão:** `1.0.0` (Monorepo `ns-fiscal-cloud`: `@ns-fiscal/api-js@0.1.0` + `@ns-fiscal/web@0.1.0`)
-- **Commit base:** `cab1d80` + correção `EMIT-010` e `protocolo` em `nfe.routes.js`
-- **Status geral:** **EM TESTE** *(aguardando reteste QA de E1, E2 e NFC-e à vista após correção de `EMIT-010`, antes de liberar deploy de produção)*
+- **Commit base:** `32b836a` (Fase 1 concluída: E1–E5 5/5 aprovados)
+- **Status geral:** **FASE 1 APROVADA (E1–E5 5/5)** *(pronto para avançar à Fase 2 — finalizar parciais)*
 
 > **Regra de uso:** Este documento é a **fonte da verdade** do Doxnira Fiscal. Toda feature nova, teste de QA e checklist de deploy deve ser conferido e atualizado aqui (ver rodapé).
 
@@ -141,20 +141,20 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
        ──► Enviar ──► Webhook boleto_pago ──► Boleto (PAGO) | Receivable segue OPEN
        ──► Webhook boleto_liquidado ──► Boleto (LIQUIDADO) + Receivable (SETTLED, settledViaWebhook=true)
                                         + Fluxo de Caixa (+entrada) + Banner AppShell + Sino + NF-e "Pago"
-   Status: CORRIGIDO (EMIT-010/protocolo resolvidos; provado em dev; AGUARDANDO RETESTE QA E1)
+   Status: TESTADO E APROVADO (Reteste Fase 1 — E1 100%)
 
 2) NFC-e Mod. 65 Autorizada
    NfeDocument (modelo=65, AUTORIZADA)
        ├── PIX / Dinheiro / Cartão à vista ──► Receivable (NFCE_AUTO, SETTLED, paidAmount=total) ──► Fluxo de Caixa (+entrada)
        └── A prazo / Boleto ──► Receivable (NFCE_AUTO, OPEN) ──► pode gerar Boleto
-   Status: CORRIGIDO (provado em dev: PIX R$ 100 → SETTLED; AGUARDANDO RETESTE QA E4-NFC-e)
+   Status: TESTADO E APROVADO (Reteste Fase 1 — NFC-e PIX R$ 100 → SETTLED + Fluxo)
 
 3) NF-e Cancelada / CC-e
    NfeDocument (CANCELADA)
        ├── Receivable/Boleto NÃO pagos ──► Receivable (CANCELED) + Boleto (CANCELADO) automaticamente
        └── Receivable/Boleto JÁ pagos ──► PRESERVA ambos + Alert ("nfe_cancelada_boleto_pago")
    NfeDocument (CC-e com novo valor) ──► atualiza Receivable OPEN + Alert informativo
-   Status: IMPLEMENTADO (AGUARDANDO RETESTE QA E2)
+   Status: TESTADO E APROVADO (Reteste Fase 1 — E2 não pago, pago + alerta e CC-e 700→750)
 
 4) CT-e Mod. 57 (2 lados)
    ├── Emitente = minha empresa (POST /cte, /from-nfe) ──► Receivable (CTE_AUTO, OPEN) + Card "A Receber"
@@ -238,13 +238,15 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
 | **QA V3 (26 testes)** | 2026-12-08 | 21 passou / 3 falhou / 2 não testados | `TESTE_QA_V3.md` |
 | **QA Reteste V3.1 (3 falhas + 2 itens)** | 2026-12-08 | **5 / 5 APROVADO** | `TESTE_QA_V3_1_RETESTE.md` |
 | **QA Integração E1–E5 + Regressão** | 2026-12-09 | E3 ✅, E5 ✅, Regressão 5/5 ✅; E1/E2/NFC-e bloqueados por `EMIT-010` *(corrigido agora)* | `TESTE_INTEGRACAO_E1_E5.md` |
+| **QA Reteste Fase 1 (E1, E2, NFC-e PIX)** | 2026-12-09 | **E1–E5 5/5 APROVADO (100%)** | `TESTE_INTEGRACAO_E1_E5_RETESTE.md` |
 | **Testes Unitários Backend (`api-js`)** | 2026-12-09 | **5 / 5 PASSOU** | `pnpm --filter @ns-fiscal/api-js test:unit` |
 | **Testes Unitários Frontend (`web`)** | 2026-12-09 | **36 / 36 PASSOU** | `pnpm --filter @ns-fiscal/web test -- --run` |
 
-### Testes que FALTAM executar (após correção de `EMIT-010` + `protocolo`)
-- [ ] **Reteste QA E1:** NF-e R$ 1.000 → `AUTORIZADA` → Receivable `NFE_AUTO` → Boleto → `422` → `REGISTRADO` → `boleto_pago` (segue `OPEN`) → `boleto_liquidado` (`SETTLED` + Banner + Fluxo + NF-e "Pago" + `409` baixa manual + webhook duplicado).
-- [ ] **Reteste QA E2:** NF-e cancelada não paga (estorna Receivable + Boleto), NF-e cancelada já paga (preserva + alerta `nfe_cancelada_boleto_pago`), CC-e alterando valor.
-- [ ] **Reteste QA E4 (sub-item NFC-e):** NFC-e PIX R$ 100,00 → `AUTORIZADA` → Receivable `NFCE_AUTO` nasce `SETTLED` + entra no Fluxo de Caixa.
+### Testes que FALTAM executar (Fases 2–5)
+- [x] **Reteste QA E1** (aprovado em `TESTE_INTEGRACAO_E1_E5_RETESTE.md`).
+- [x] **Reteste QA E2** (aprovado em `TESTE_INTEGRACAO_E1_E5_RETESTE.md`).
+- [x] **Reteste QA E4 (sub-item NFC-e PIX)** (aprovado em `TESTE_INTEGRACAO_E1_E5_RETESTE.md`).
+- [ ] **Bateria QA Fases 2–3** (NFS-e, Commerce/Estoque/Compras/Vendas/Automação, Marketplaces, Usuários/Permissões, PDV dedicado).
 
 ### Comandos para rodar testes
 ```bash
