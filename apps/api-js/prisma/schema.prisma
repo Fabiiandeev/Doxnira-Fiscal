@@ -3690,3 +3690,59 @@ model CompanyUserRole {
   @@index([userId])
   @@map("company_user_roles")
 }
+
+model PdvSession {
+  id                 String    @id @default(uuid()) @db.Uuid
+  companyId          String    @map("company_id") @db.Uuid
+  openedByUserId     String?   @map("opened_by_user_id") @db.Uuid
+  openedByName       String?   @map("opened_by_name") @db.VarChar(160)
+  closedByUserId     String?   @map("closed_by_user_id") @db.Uuid
+  closedByName       String?   @map("closed_by_name") @db.VarChar(160)
+  status             String    @default("OPEN") @db.VarChar(20)
+  openingAmount      Decimal   @default(0) @map("opening_amount") @db.Decimal(15, 2)
+  closingAmount      Decimal?  @map("closing_amount") @db.Decimal(15, 2)
+  expectedAmount     Decimal?  @map("expected_amount") @db.Decimal(15, 2)
+  totalsByMethodJson Json?     @map("totals_by_method_json")
+  salesCount         Int       @default(0) @map("sales_count")
+  totalSalesAmount   Decimal   @default(0) @map("total_sales_amount") @db.Decimal(15, 2)
+  notes              String?   @db.Text
+  openedAt           DateTime  @default(now()) @map("opened_at")
+  closedAt           DateTime? @map("closed_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@index([companyId, status])
+  @@index([companyId, openedAt(sort: Desc)])
+  @@map("pdv_sessions")
+}
+
+model PdvSale {
+  id                 String   @id @default(uuid()) @db.Uuid
+  companyId          String   @map("company_id") @db.Uuid
+  sessionId          String   @map("session_id") @db.Uuid
+  number             String   @db.VarChar(30)
+  clientId           String?  @map("client_id") @db.Uuid
+  clientName         String   @default("Consumidor Final") @map("client_name") @db.VarChar(255)
+  clientDocument     String?  @map("client_document") @db.VarChar(20)
+  itemsJson          Json     @map("items_json")
+  subtotal           Decimal  @db.Decimal(15, 2)
+  discount           Decimal  @default(0) @db.Decimal(15, 2)
+  totalAmount        Decimal  @map("total_amount") @db.Decimal(15, 2)
+  paymentMethod      String   @map("payment_method") @db.VarChar(40)
+  paidAmount         Decimal  @map("paid_amount") @db.Decimal(15, 2)
+  changeAmount       Decimal  @default(0) @map("change_amount") @db.Decimal(15, 2)
+  nfceDocumentId     String?  @map("nfce_document_id") @db.Uuid
+  nfceNumber         String?  @map("nfce_number") @db.VarChar(30)
+  nfceKey            String?  @map("nfce_key") @db.VarChar(44)
+  nfceProtocol       String?  @map("nfce_protocol") @db.VarChar(80)
+  receivableId       String?  @map("receivable_id") @db.Uuid
+  boletoId           String?  @map("boleto_id") @db.Uuid
+  pixCopyPaste       String?  @map("pix_copy_paste") @db.Text
+  stockDeducted      Boolean  @default(true) @map("stock_deducted")
+  allowNegativeStock Boolean  @default(false) @map("allow_negative_stock")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@index([companyId, sessionId])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("pdv_sales")
+}

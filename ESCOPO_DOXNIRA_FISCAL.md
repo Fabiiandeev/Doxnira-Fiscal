@@ -2,8 +2,8 @@
 
 - **Data de atualização:** 2026-12-09
 - **Versão:** `1.0.0` (Monorepo `ns-fiscal-cloud`: `@ns-fiscal/api-js@0.1.0` + `@ns-fiscal/web@0.1.0`)
-- **Commit base:** Fase 2 concluída (`feat/fase-2-finalizar-parciais` mesclada em `master`)
-- **Status geral:** **FASE 2 CONCLUÍDA E TESTADA** *(pronto para iniciar Fase 3 — PDV dedicado + Amazon/Magalu/Shein/TikTok Shop + usabilidade)*
+- **Commit base:** Fase 3 concluída (`feat/fase-3-pdv-marketplaces-usabilidade` mesclada em `master`)
+- **Status geral:** **FASE 3 CONCLUÍDA E TESTADA** *(pronto para Fase 4 — Deploy Produção / 8 pendências da Seção 8 — e Fase 5 — Bateria Final de QA)*
 
 > **Regra de uso:** Este documento é a **fonte da verdade** do Doxnira Fiscal. Toda feature nova, teste de QA e checklist de deploy deve ser conferido e atualizado aqui (ver rodapé).
 
@@ -25,7 +25,7 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
   - WEB: `http://localhost:3000` (`doxnira-web.service` — `systemd --user`)
   - API: `http://localhost:3333` (`doxnira-api.service` — `systemd --user`, health em `/api/health`)
   - Watcher de Notas Técnicas: `doxnira-nt-watcher.timer` (diário às 08:00)
-  - Banco local: PostgreSQL 16 em `127.0.0.1:5432`, banco **`ns_fiscal_test`**, **40/40 migrations aplicadas**
+  - Banco local: PostgreSQL 16 em `127.0.0.1:5432`, banco **`ns_fiscal_test`**, **41/41 migrations aplicadas**
   - Credenciais locais: OWNER `admin@nssistemas.com.br` / `123456` | CONTADOR DEMO `contador@doxnira.com.br` / `123456`
 - [ ] **Produção (Remoto):** **PENDENTE** (GitHub/Vercel/PostgreSQL remoto ainda não provisionados; ver Seção 8).
 
@@ -84,14 +84,15 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
 - [ ] `/finance` — **Painel Financeiro consolidado** (visão legada unificada). **Status: PRONTO.**
 
 ### 2.7 Commerce & Operação
-- [x] `/commerce`, `/commerce/products`, `/commerce/listings`, `/commerce/orders`, `/commerce/pricing`, `/commerce/margins`, `/commerce/competition`, `/commerce/opportunities` — **Módulos Commerce** conectados a `/operations/commerce/overview` com dados reais do banco (zero dados mock fixos). **Status: PRONTO** *(PDV dedicado fica na Fase 3)*.
+- [x] `/pdv` — **PDV Dedicado (Frente de Caixa)**: busca rápida por nome/SKU/código de barras, carrinho, desconto, PIX (com QR SVG + Copia e Cola), Dinheiro (troco), Cartão, Boleto, Abrir/Fechar Caixa consolidado por forma de pagamento, trava `422 INSUFFICIENT_STOCK` com opção de estoque negativo, emissão automática de NFC-e Mod. 65 + `Receivable` (`SETTLED`/`OPEN`) + baixa estoque + Fluxo de Caixa; responsivo 375px (`bodyScrollW: 367`). **Status: PRONTO** *(testado ao vivo Fase 3.1)*.
+- [x] `/commerce`, `/commerce/products`, `/commerce/listings`, `/commerce/orders`, `/commerce/pricing`, `/commerce/margins`, `/commerce/competition`, `/commerce/opportunities` — **Módulos Commerce** conectados a `/operations/commerce/overview` com dados reais do banco (zero dados mock fixos). **Status: PRONTO**.
 - [x] `/stock`, `/purchases`, `/sales`, `/automation` — **Estoque** (`StockMovement` + alerta mínimo), **Compras** (`PurchaseOrder` → `Payable` + entrada estoque), **Vendas** (`SalesOrder` → `Receivable` + baixa estoque + Boleto) e **Automação** (`AutomationRule` gerando alertas internos no sino sem depender de SMTP/WhatsApp). **Status: PRONTO** *(testado ao vivo Fase 2.2)*.
 
 ### 2.8 Marketplaces
 - [x] `/marketplaces/mercado-livre` — **Mercado Livre**: conectar (Modo Demonstração / OAuth via env), sincronizar produtos/pedidos, importar pedido → `SalesOrder` → `Receivable`, webhook `order_created`/`payment_confirmed`/`order_canceled`. **Status: PRONTO (Modo Demonstração funcional; OAuth produção na Fase 4)**.
 - [x] `/marketplaces/shopee` — **Shopee**: conectar (Modo Demonstração / OAuth via env), sync, importação e webhook. **Status: PRONTO (Modo Demonstração funcional; OAuth produção na Fase 4)**.
 - [x] `/marketplaces/accounts`, `/marketplaces/sync`, `/marketplaces/webhooks` — **Contas, Sincronizações, Webhooks** conectados a `/marketplaces/*`. **Status: PRONTO (Fase 2.3)**.
-- [ ] **Amazon, Magalu, Shein, TikTok Shop:** **FALTANDO** *(escopo da Fase 3.2)*.
+- [x] `/marketplaces/amazon`, `/marketplaces/magalu`, `/marketplaces/shein`, `/marketplaces/tiktok-shop` — **Amazon, Magalu, Shein e TikTok Shop**: conectar, sincronizar, importar pedido → `SalesOrder` → `Receivable` e webhooks idempotentes; marcados **"Em breve • Modo Demonstração"** até o dono fornecer OAuth real (TikTok Shop com metadado `ugcReady`/`orangeCartReady`). **Status: PRONTO (Modo Demonstração — Fase 3.2)**.
 
 ### 2.9 Contabilidade (Portal do Contador)
 - [ ] `/portal-contador` — **Portal do Contador**:
@@ -112,9 +113,9 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
 ## SEÇÃO 3 — MAPA DE BANCO DE DADOS
 
 - **SGBD:** PostgreSQL 16 (`ns_fiscal_test` em homologação local)
-- **Total de models no `apps/api-js/prisma/schema.prisma`:** **122 models**
-- **Total de migrations aplicadas:** **40 / 40** (`prisma migrate deploy` — nenhuma tabela fora de migration)
-- **Última migration aplicada:** `20261209220000_fase2_nfse_operations_marketplaces_users`
+- **Total de models no `apps/api-js/prisma/schema.prisma`:** **124 models**
+- **Total de migrations aplicadas:** **41 / 41** (`prisma migrate deploy` — nenhuma tabela fora de migration)
+- **Última migration aplicada:** `20261209230000_fase3_pdv_cash_register`
 - **Atenção operacional:** migration histórica `20260701120000_add_nfe_validation_runs` quebra shadow DB do `prisma migrate dev` (`P3006`). Sempre criar migrations SQL expansivas (`ADD COLUMN IF NOT EXISTS`) e aplicar via `prisma migrate deploy`.
 
 ### Tabelas Críticas e Relacionamentos Principais

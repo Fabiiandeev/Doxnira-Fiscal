@@ -61,24 +61,25 @@ fiscalAuditorRouter.post(
 fiscalAiCompanyRouter.get(
   "/overview",
   asyncHandler(async (request, response) => {
-    const { companyId } = request.params;
+    const companyId = request.company?.id || request.params.companyId;
     const overview = await getFiscalAiOverview(companyId);
     sendSuccess(response, { data: overview });
   }),
 );
 
-fiscalAiCompanyRouter.post(
-  "/ask",
-  asyncHandler(async (request, response) => {
-    const { companyId } = request.params;
-    const { question } = request.body || {};
-    if (typeof question !== "string" || !question.trim()) {
-      throw new AppError("Campo 'question' é obrigatório.", "FISCAL_AI_QUESTION_REQUIRED", 400);
-    }
-    const result = await askFiscalAiForCompany(companyId, question.trim());
-    sendSuccess(response, { data: result });
-  }),
-);
+async function handleFiscalAiAsk(request, response) {
+  const companyId = request.company?.id || request.params.companyId;
+  const body = request.body || {};
+  const rawQuestion = body.question ?? body.message ?? body.prompt;
+  if (typeof rawQuestion !== "string" || !rawQuestion.trim()) {
+    throw new AppError("Campo 'question' é obrigatório.", "FISCAL_AI_QUESTION_REQUIRED", 400);
+  }
+  const result = await askFiscalAiForCompany(companyId, rawQuestion.trim());
+  sendSuccess(response, { data: result });
+}
+
+fiscalAiCompanyRouter.post("/ask", asyncHandler(handleFiscalAiAsk));
+fiscalAiCompanyRouter.post("/chat", asyncHandler(handleFiscalAiAsk));
 
 fiscalAiCompanyRouter.post(
   "/radar/:alertId/action",

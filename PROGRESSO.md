@@ -16,20 +16,18 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **FASE 2 CONCLUÍDA E TESTADA NA `master`** (40/40 migrations, NFS-e + Financeiro, Commerce/Estoque/Compras/Vendas/Automação, Marketplaces ML/Shopee e Usuários/Papéis/Certificado) — pronto para iniciar **FASE 3** (3.1 PDV Dedicado + 3.2 Amazon/Magalu/Shein/TikTok Shop + 3.3 Usabilidade).
+- **FASE 3 CONCLUÍDA E TESTADA NA `master`** (41/41 migrations, PDV Dedicado `/pdv`, 6 Marketplaces incluindo Amazon/Magalu/Shein/TikTok Shop e FiscalAI com dados reais) — pronto para **FASE 4 (Deploy Produção)** e **FASE 5 (Bateria Final de QA)**.
 
 ## Onde parei
-- **Última entrega concluída (FASE 2 — Finalização dos 4 blocos parciais):**
-  - **Migration #40 (`20261209220000_fase2_nfse_operations_marketplaces_users`):** 9 novos models (`NfseConfig`, `NfseDocument`, `PurchaseOrder`, `SalesOrder`, `AutomationRule`, `MarketplaceAccount`, `MarketplaceOrder`, `MarketplaceSyncLog`, `CompanyUserRole`).
-  - **2.1 NFS-e:** `nfse.routes.js` + `nfse-view.tsx` (`/nfse`, `/nfse-national`) com emissão, DANFSe, cancelamento, config municipal e amarração automática `NFSE_AUTO` no `Receivable`.
-  - **2.2 Commerce/Operação:** `operations.routes.js` + `commerce-real-view.tsx`, `stock-real-view.tsx`, `purchases-real-view.tsx`, `sales-real-view.tsx`, `automation-real-view.tsx` com dados 100% reais do banco e alertas internos no sino.
-  - **2.3 Marketplaces ML/Shopee:** `marketplaces.routes.js` + `marketplaces-real-view.tsx` com Modo Demonstração / OAuth via env, sync, importação de pedido → `SalesOrder` → `Receivable` e webhooks.
-  - **2.4 Usuários/Permissões/Certificado:** `users.routes.js` + `users-real-view.tsx` (`/users`) com papéis `OWNER`/`ADMIN`/`CONTADOR`/`OPERADOR`/`VENDEDOR` + `certificate-view.tsx` (alertas 30/15/7d, senha nunca exposta).
-  - **Validações:** `api-js build` (0 erros), `api-js test:unit` (5/5), `web build` (0 erros), `web test` (36/36), serviços `:3333` e `:3000` (`200`), testes ao vivo da API e das 8 novas telas no navegador aprovados.
+- **Última entrega concluída (FASE 3 — Fechar o que faltava no sistema):**
+  - **Migration #41 (`20261209230000_fase3_pdv_cash_register`):** `PdvSession` e `PdvSale` (total: **124 models**, **41/41 migrations**).
+  - **3.1 PDV Dedicado (`/pdv`):** `pdv.routes.js`, `pdv-service.ts`, `pdv-view.tsx`, `app/(app)/pdv/page.tsx` — Abrir/Fechar Caixa por forma de pagamento, busca rápida por nome/SKU/código de barras, trava `422 INSUFFICIENT_STOCK` com confirmação opcional de estoque negativo, checkout emitindo NFC-e Mod. 65 + `Receivable` (`SETTLED` à vista / `OPEN` boleto) + baixa estoque + Fluxo de Caixa + QR PIX SVG/Copia e Cola; Mobile 375px `bodyScrollW: 367`.
+  - **3.2 Marketplaces (Amazon, Magalu, Shein, TikTok Shop):** `marketplaces.routes.js` + `marketplaces-real-view.tsx` + `app-shell.tsx` cobrindo todos os 6 canais com badge "Em breve • Modo Demonstração" (TikTok Shop preparado para UGC/Carrinho Laranja).
+  - **3.3 FiscalAI com dados reais:** `fiscal-ai-intelligence.service.js` + `fiscal-auditor.routes.js` consultando `NfeDocument`, `Receivable`, `Payable`, `Boleto`, `Product`, `Client` e `PdvSale` reais da empresa ativa (7/7 unit tests verdes + verificado ao vivo).
 - **Credenciais locais de teste (`ns_fiscal_test`):**
   - **Admin / OWNER:** `admin@nssistemas.com.br` / `123456`
   - **Contador Demo (`ACCOUNTANT`):** `contador@doxnira.com.br` / `123456`
-- **Próximo passo exato:** Iniciar **FASE 3** (3.1 PDV Dedicado `/pdv` → 3.2 Amazon/Magalu/Shein/TikTok Shop → 3.3 Usabilidade geral).
+- **Próximo passo exato:** Iniciar **FASE 4 (Deploy Produção — 8 pendências da Seção 8)** e/ou **FASE 5 (Bateria Final de QA pelo Escopo)**.
 
 ## O que falta fazer (V3 — 5 Correções Prioritárias)
 - [x] **Trava 1:** Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)

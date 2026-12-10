@@ -57,6 +57,18 @@ export function ModulePlaceholderView({ segments }: { segments: string[] }) {
   if (path === "/marketplaces/shopee") {
     return <MarketplacesRealView focusChannel="SHOPEE" initialTab="overview" />;
   }
+  if (path === "/marketplaces/amazon") {
+    return <MarketplacesRealView focusChannel="AMAZON" initialTab="overview" />;
+  }
+  if (path === "/marketplaces/magalu") {
+    return <MarketplacesRealView focusChannel="MAGALU" initialTab="overview" />;
+  }
+  if (path === "/marketplaces/shein") {
+    return <MarketplacesRealView focusChannel="SHEIN" initialTab="overview" />;
+  }
+  if (path === "/marketplaces/tiktok-shop") {
+    return <MarketplacesRealView focusChannel="TIKTOK_SHOP" initialTab="overview" />;
+  }
   if (path === "/marketplaces/accounts") {
     return <MarketplacesRealView focusChannel="ALL" initialTab="overview" />;
   }

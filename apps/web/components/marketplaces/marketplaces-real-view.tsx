@@ -9,12 +9,13 @@ import {
   RefreshCw,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Store,
   Unlink,
   Webhook,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { notify } from "@/components/toast-viewport";
@@ -42,23 +43,78 @@ import {
 } from "@/lib/services/fase2-service";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
-type FocusChannel = "ALL" | "MERCADO_LIVRE" | "SHOPEE";
+type KnownProvider =
+  | "MERCADO_LIVRE"
+  | "SHOPEE"
+  | "AMAZON"
+  | "MAGALU"
+  | "SHEIN"
+  | "TIKTOK_SHOP";
+
+type FocusChannel = "ALL" | KnownProvider;
 type ViewTab = "overview" | "orders" | "logs" | "webhooks";
 
-const CHANNEL_INFO = [
+interface ChannelDescriptor {
+  provider: KnownProvider;
+  label: string;
+  short: string;
+  description: string;
+  comingSoonDemo: boolean;
+  highlightNote?: string;
+}
+
+const CHANNEL_INFO: ChannelDescriptor[] = [
   {
-    provider: "MERCADO_LIVRE" as const,
+    provider: "MERCADO_LIVRE",
     label: "Mercado Livre",
     short: "ML",
     description: "Integração de anúncios, pedidos e baixa automática no financeiro.",
+    comingSoonDemo: false,
   },
   {
-    provider: "SHOPEE" as const,
+    provider: "SHOPEE",
     label: "Shopee",
     short: "Shopee",
     description: "Importação de pedidos Shopee com lançamento em Contas a Receber.",
+    comingSoonDemo: false,
+  },
+  {
+    provider: "AMAZON",
+    label: "Amazon",
+    short: "Amazon",
+    description: "Integração SP-API para pedidos Amazon Brasil, estoque, NF-e e financeiro.",
+    comingSoonDemo: true,
+  },
+  {
+    provider: "MAGALU",
+    label: "Magalu",
+    short: "Magalu",
+    description: "Conexão Magalu Marketplace para importação de pedidos, NF-e e recebíveis.",
+    comingSoonDemo: true,
+  },
+  {
+    provider: "SHEIN",
+    label: "Shein",
+    short: "Shein",
+    description: "Importação de pedidos Shein Marketplace com controle de estoque e faturamento.",
+    comingSoonDemo: true,
+  },
+  {
+    provider: "TIKTOK_SHOP",
+    label: "TikTok Shop",
+    short: "TikTok Shop",
+    description: "Gestão de pedidos TikTok Shop integrada a Estoque, NF-e e Contas a Receber.",
+    comingSoonDemo: true,
+    highlightNote:
+      "Preparado para UGC / Carrinho Laranja no futuro — foco atual em Pedido, Estoque, NF-e e Financeiro",
   },
 ];
+
+function providerLabel(provider: string): string {
+  const normalized = String(provider || "").toUpperCase();
+  const found = CHANNEL_INFO.find((c) => c.provider === normalized);
+  return found ? found.label : provider;
+}
 
 function orderStatusMeta(status: string): {
   label: string;
@@ -94,7 +150,7 @@ export function MarketplacesRealView({
 
   // Webhook simulator state
   const [whProvider, setWhProvider] = useState<MarketplaceProvider>(
-    focusChannel === "SHOPEE" ? "SHOPEE" : "MERCADO_LIVRE",
+    focusChannel === "ALL" ? "MERCADO_LIVRE" : focusChannel,
   );
   const [whEventType, setWhEventType] = useState<
     "order_created" | "payment_confirmed" | "order_canceled"
@@ -104,6 +160,17 @@ export function MarketplacesRealView({
   );
   const [whBuyerName, setWhBuyerName] = useState("Cliente Marketplace");
   const [whTotalAmount, setWhTotalAmount] = useState("199.90");
+
+  useEffect(() => {
+    setProviderFilter(focusChannel);
+    if (focusChannel !== "ALL") {
+      setWhProvider(focusChannel);
+    }
+  }, [focusChannel]);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const accountsQuery = useQuery({
     queryKey: ["marketplaces-accounts", companyId],
@@ -216,29 +283,40 @@ export function MarketplacesRealView({
   });
 
   const accounts = accountsQuery.data?.accounts ?? [];
-  const hasMlOAuth = accountsQuery.data?.hasMlOAuth ?? false;
-  const hasShopeeOAuth = accountsQuery.data?.hasShopeeOAuth ?? false;
-  const hasAnyOAuth = hasMlOAuth || hasShopeeOAuth;
+  const oauthMap: Record<KnownProvider, boolean> = {
+    MERCADO_LIVRE: accountsQuery.data?.hasMlOAuth ?? false,
+    SHOPEE: accountsQuery.data?.hasShopeeOAuth ?? false,
+    AMAZON: accountsQuery.data?.hasAmazonOAuth ?? false,
+    MAGALU: accountsQuery.data?.hasMagaluOAuth ?? false,
+    SHEIN: accountsQuery.data?.hasSheinOAuth ?? false,
+    TIKTOK_SHOP: accountsQuery.data?.hasTiktokOAuth ?? false,
+  };
+  const hasAnyOAuth = Object.values(oauthMap).some(Boolean);
   const orders = ordersQuery.data ?? [];
   const logs = logsQuery.data ?? [];
 
-  const title =
-    focusChannel === "MERCADO_LIVRE"
-      ? "Mercado Livre"
-      : focusChannel === "SHOPEE"
-        ? "Shopee"
-        : initialTab === "webhooks"
-          ? "Webhooks de Marketplaces"
-          : initialTab === "logs"
-            ? "Sincronização de Marketplaces"
-            : "Marketplaces — ML & Shopee";
+  const focusedDescriptor =
+    focusChannel !== "ALL" ? CHANNEL_INFO.find((c) => c.provider === focusChannel) : null;
+
+  const visibleChannels =
+    providerFilter === "ALL"
+      ? CHANNEL_INFO
+      : CHANNEL_INFO.filter((c) => c.provider === providerFilter);
+
+  const title = focusedDescriptor
+    ? focusedDescriptor.label
+    : initialTab === "webhooks"
+      ? "Webhooks de Marketplaces"
+      : initialTab === "logs"
+        ? "Sincronização de Marketplaces"
+        : "Marketplaces — 6 Canais Integrados";
 
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
         eyebrow="Integrações • Canais de Venda"
         title={title}
-        description="Conecte contas do Mercado Livre e Shopee, sincronize pedidos automaticamente com Vendas e Contas a Receber e simule eventos de webhook."
+        description="Conecte contas de Mercado Livre, Shopee, Amazon, Magalu, Shein e TikTok Shop, sincronize pedidos com Vendas e Contas a Receber e simule eventos de webhook."
         icon={Store}
         action={
           <div className="flex flex-wrap items-center gap-2">
@@ -302,24 +380,47 @@ export function MarketplacesRealView({
                   : "mt-0.5 text-[11px] text-amber-800"
               }
             >
-              Mercado Livre: <strong>{hasMlOAuth ? "OAuth Produção" : "Demonstração"}</strong> •
-              Shopee: <strong>{hasShopeeOAuth ? "OAuth Produção" : "Demonstração"}</strong>. Todas
-              as importações gravam pedidos reais em banco e geram Contas a Receber.
+              Canais ativos: Mercado Livre, Shopee, Amazon, Magalu, Shein e TikTok Shop. Todas as
+              importações e webhooks gravam pedidos reais em banco e geram Contas a Receber.
             </p>
           </div>
         </div>
       </Card>
 
+      {/* Destaque TikTok Shop quando em foco */}
+      {providerFilter === "TIKTOK_SHOP" && (
+        <Card className="border-indigo-200 bg-indigo-50 p-4">
+          <div className="flex items-start gap-3">
+            <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-indigo-700" />
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-indigo-950">
+                TikTok Shop • Arquitetura preparada para Social Commerce
+              </p>
+              <p className="mt-0.5 text-[11px] text-indigo-900">
+                Preparado para UGC / Carrinho Laranja no futuro — foco atual em Pedido, Estoque,
+                NF-e e Financeiro.
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
+
       {/* Channel Connection Cards */}
-      <div className="grid gap-4 md:grid-cols-2">
-        {CHANNEL_INFO.map((ch) => {
+      <div
+        className={
+          visibleChannels.length === 1
+            ? "grid gap-4 md:grid-cols-1"
+            : "grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+        }
+      >
+        {visibleChannels.map((ch) => {
           const account = accounts.find((a) => a.provider === ch.provider);
-          const isOAuth = ch.provider === "MERCADO_LIVRE" ? hasMlOAuth : hasShopeeOAuth;
+          const isOAuth = oauthMap[ch.provider];
           return (
             <Card key={ch.provider} className="flex flex-col justify-between p-5">
               <div>
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="text-base font-extrabold text-ink">{ch.label}</h2>
                     <p className="mt-1 text-xs text-subtle">{ch.description}</p>
                   </div>
@@ -327,11 +428,21 @@ export function MarketplacesRealView({
                     <Badge variant={account ? "success" : "neutral"}>
                       {account ? "Conectada" : "Desconectada"}
                     </Badge>
-                    <Badge variant={isOAuth ? "info" : "warning"}>
-                      {isOAuth ? "OAuth" : "Demo"}
-                    </Badge>
+                    {isOAuth ? (
+                      <Badge variant="info">OAuth</Badge>
+                    ) : ch.comingSoonDemo ? (
+                      <Badge variant="warning">Em breve • Modo Demonstração</Badge>
+                    ) : (
+                      <Badge variant="warning">Demo</Badge>
+                    )}
                   </div>
                 </div>
+
+                {ch.highlightNote && (
+                  <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-2 text-[11px] font-semibold text-indigo-900">
+                    {ch.highlightNote}
+                  </div>
+                )}
 
                 {account && (
                   <div className="mt-4 rounded-2xl bg-muted/60 p-3 text-xs">
@@ -363,6 +474,17 @@ export function MarketplacesRealView({
                     <Button
                       size="sm"
                       variant="outline"
+                      onClick={() => {
+                        setWhProvider(ch.provider);
+                        setActiveTab("webhooks");
+                      }}
+                    >
+                      <Webhook className="h-3.5 w-3.5" />
+                      Simular Webhook
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
                       disabled={disconnectMutation.isPending}
                       onClick={() => disconnectMutation.mutate(account.id)}
                     >
@@ -371,18 +493,31 @@ export function MarketplacesRealView({
                     </Button>
                   </>
                 ) : (
-                  <Button
-                    size="sm"
-                    variant="lime"
-                    onClick={() => {
-                      setConnectModal(ch.provider);
-                      setShopName("");
-                      setSellerId("");
-                    }}
-                  >
-                    <Link2 className="h-3.5 w-3.5" />
-                    Conectar Conta {ch.short}
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                      variant="lime"
+                      onClick={() => {
+                        setConnectModal(ch.provider);
+                        setShopName("");
+                        setSellerId("");
+                      }}
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      Conectar Conta {ch.short}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setWhProvider(ch.provider);
+                        setActiveTab("webhooks");
+                      }}
+                    >
+                      <Webhook className="h-3.5 w-3.5" />
+                      Simular Webhook
+                    </Button>
+                  </>
                 )}
               </div>
             </Card>
@@ -410,14 +545,14 @@ export function MarketplacesRealView({
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {(["ALL", "MERCADO_LIVRE", "SHOPEE"] as const).map((p) => (
+          {(["ALL", ...CHANNEL_INFO.map((c) => c.provider)] as FocusChannel[]).map((p) => (
             <Button
               key={p}
               size="sm"
               variant={providerFilter === p ? "lime" : "ghost"}
               onClick={() => setProviderFilter(p)}
             >
-              {p === "ALL" ? "Todos os canais" : p === "MERCADO_LIVRE" ? "Mercado Livre" : "Shopee"}
+              {p === "ALL" ? "Todos os canais" : providerLabel(p)}
             </Button>
           ))}
         </div>
@@ -434,7 +569,7 @@ export function MarketplacesRealView({
               </h2>
               <p className="text-xs text-subtle">
                 Dispare eventos reais contra a API de webhooks para testar importação, liquidação de
-                recebível e cancelamento.
+                recebível e cancelamento em qualquer um dos 6 marketplaces.
               </p>
             </div>
           </div>
@@ -447,8 +582,11 @@ export function MarketplacesRealView({
                 onChange={(e) => setWhProvider(e.target.value)}
                 className="h-10 w-full rounded-xl border border-line bg-white px-3 text-xs text-ink"
               >
-                <option value="MERCADO_LIVRE">Mercado Livre</option>
-                <option value="SHOPEE">Shopee</option>
+                {CHANNEL_INFO.map((ch) => (
+                  <option key={ch.provider} value={ch.provider}>
+                    {ch.label}
+                  </option>
+                ))}
               </select>
             </label>
 
@@ -517,7 +655,7 @@ export function MarketplacesRealView({
       {/* Imported Orders Table */}
       {(activeTab === "overview" || activeTab === "orders" || activeTab === "webhooks") && (
         <Card className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
             <div className="flex items-center gap-2">
               <ShoppingBag className="h-4 w-4 text-ink" />
               <h2 className="text-sm font-extrabold text-ink">Pedidos Importados</h2>
@@ -618,9 +756,7 @@ export function MarketplacesRealView({
                     <tr key={order.id} className="hover:bg-muted/30">
                       <td className="px-4 py-3 font-extrabold text-ink">{order.externalOrderId}</td>
                       <td className="px-4 py-3">
-                        <Badge variant="outline">
-                          {order.provider === "MERCADO_LIVRE" ? "Mercado Livre" : order.provider}
-                        </Badge>
+                        <Badge variant="outline">{providerLabel(order.provider)}</Badge>
                       </td>
                       <td className="px-4 py-3 font-medium text-ink">{order.buyerName}</td>
                       <td className="px-4 py-3 text-subtle">
@@ -683,7 +819,7 @@ export function MarketplacesRealView({
                     <td className="px-4 py-3 text-subtle">
                       {log.createdAt ? formatDate(log.createdAt, true) : "—"}
                     </td>
-                    <td className="px-4 py-3 font-bold text-ink">{log.provider}</td>
+                    <td className="px-4 py-3 font-bold text-ink">{providerLabel(log.provider)}</td>
                     <td className="px-4 py-3">
                       <Badge variant="outline">{log.syncType}</Badge>
                     </td>
@@ -708,7 +844,7 @@ export function MarketplacesRealView({
       <Dialog open={Boolean(connectModal)} onOpenChange={(open) => !open && setConnectModal(null)}>
         <DialogContent>
           <DialogTitle>
-            Conectar {connectModal === "SHOPEE" ? "Shopee" : "Mercado Livre"}
+            Conectar {connectModal ? providerLabel(connectModal) : "Marketplace"}
           </DialogTitle>
           <DialogDescription>
             Informe o nome da loja para ativar a integração. Sem credenciais OAuth de produção no
