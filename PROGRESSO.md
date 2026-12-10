@@ -16,19 +16,18 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **Integração Contas a Pagar/Receber + NF-e + NFC-e + CT-e + Boleto concluída na `master`** (migration `20261209180000_integrate_finance_nfe_cte_boleto` aplicada, builds/testes verdes e fluxos E1–E5 prontos para QA).
+- **Escopo Completo + Correção `EMIT-010` concluídos na `master`** — fonte da verdade criada em [ESCOPO_DOXNIRA_FISCAL.md](ESCOPO_DOXNIRA_FISCAL.md).
 
 ## Onde parei
-- **Última entrega concluída (Integração Financeira Completa — NF-e, NFC-e, CT-e, Boleto, Pagar, Receber, Fluxo de Caixa, DRE, Dashboard e Portal do Contador):**
-  - **Migration expansiva (39/39):** `apps/api-js/prisma/migrations/20261209180000_integrate_finance_nfe_cte_boleto/migration.sql` e `schema.prisma` (`Payable` com `nfe_entry_id` opcional + `cte_entry_id`/`category`/`cost_center`/`bank_account`/`receipt_url`/`canceled_at`; `Receivable` com `nfe_number`/`nfe_key`/`cte_entry_id`/`source`/`paid_amount`/`settled_via_webhook`; `Boleto` com `cte_entry_id`/`cte_number`).
-  - **Backend (`apps/api-js`):** `modules/finance/finance.service.js`, `modules/finance/finance.routes.js`, `app.js`, `boletos/boleto.service.js`, `boletos/boleto.routes.js`, `nfe/nfe.routes.js`, `cte/cte.routes.js`, `nfe-entry/nfe-entry.routes.js`, `fornecedores/fornecedores.routes.js`, `accountant/accountant-portal.routes.js`.
-  - **Frontend (`apps/web`):** `lib/services/finance-service.ts`, novas rotas `/financeiro/contas-receber`, `/financeiro/contas-pagar`, `/financeiro/fluxo-caixa`, `/financeiro/dre`, sidebar em `app-shell.tsx`, vínculos obrigatórios em `boletos-view.tsx`, card Financeiro em `emitir-nota-view.tsx`, cards A Receber / A Pagar em `cte-detail-view.tsx`, KPIs em `dashboard-view.tsx`, tabela Contas a Pagar somente leitura em `accountant-portal-view.tsx` e trava `409` + inativar em `fornecedores-view.tsx`.
-  - **Validações:** `api-js build` (0 erros), `api-js test:unit` (5/5), `web build` (0 erros), `web test` (36/36), serviços `:3333` e `:3000` ativos (`200`), testes ao vivo E3/E4/E5 + 4 novas telas `/financeiro/*` aprovados.
-- **Entrega anterior (QA V3.1 — 5/5 APROVADO):** [TESTE_QA_V3_1_RETESTE.md](TESTE_QA_V3_1_RETESTE.md).
+- **Última entrega concluída (Parte 1 `EMIT-010` + Parte 2 `ESCOPO_DOXNIRA_FISCAL.md`):**
+  - **Correção `EMIT-010` + `protocolo` (`apps/api-js/src/modules/nfe/nfe.routes.js`):** `buildValidationPayload` passou a repassar `codigoIbge: emitter?.codigoIbge || null` (com normalização de acentos em `loadCompanyEmitter` sem tocar na Trava 1), e corrigidas 3 ocorrências de `ReferenceError: protocolo is not defined` (`protocolo: protocol`) em `performMockTransmission` / `updateMockAuthorizationStage`.
+  - **Prova ao vivo:** NF-e Mod. 55 R$ 1.000,00 (`PRONTA_TRANSMISSAO` → `AUTORIZADA`, protocolo `135260000000094998`, `Receivable` `NFE_AUTO` `OPEN` criado automaticamente); NFC-e Mod. 65 PIX R$ 100,00 (`PRONTA_TRANSMISSAO` → `AUTORIZADA`, protocolo `135260000000046195`, `Receivable` `NFCE_AUTO` `SETTLED` criado automaticamente); caso negativo sem IBGE válido segue bloqueando (`EMIT-010`/`EMIT-009`).
+  - **Fonte da verdade:** [ESCOPO_DOXNIRA_FISCAL.md](ESCOPO_DOXNIRA_FISCAL.md) criado com todas as 10 seções reais (113 models, 39/39 migrations, rotas, menus, amarrações, travas, testes, pendências de produção, permissões e próximos passos).
+  - **Relatórios QA:** [TESTE_QA_V3_1_RETESTE.md](TESTE_QA_V3_1_RETESTE.md) (5/5) e [TESTE_INTEGRACAO_E1_E5.md](TESTE_INTEGRACAO_E1_E5.md) (E3/E5/Regressão 100%; E1/E2/NFC-e prontos para reteste agora).
 - **Credenciais locais de teste (`ns_fiscal_test`):**
   - **Admin / OWNER:** `admin@nssistemas.com.br` / `123456`
   - **Contador Demo (`ACCOUNTANT`):** `contador@doxnira.com.br` / `123456`
-- **Próximo passo exato:** Devolver para o Agente QA experimentar os fluxos completos E1 a E5.
+- **Próximo passo exato:** QA retestar E1, E2 e NFC-e à vista + verificar `ESCOPO_DOXNIRA_FISCAL.md`.
 
 ## O que falta fazer (V3 — 5 Correções Prioritárias)
 - [x] **Trava 1:** Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)

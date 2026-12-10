@@ -399,7 +399,12 @@ async function loadCompanyEmitter(companyId) {
   });
   if (!company) return null;
   const emitter = toEmitter(company, company.taxSettings);
-  emitter.codigoIbge = await resolveIbgeCode(company.city, company.uf, null);
+  const normalizedCity = company.city
+    ? String(company.city).normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()
+    : null;
+  emitter.codigoIbge = normalizedCity
+    ? await resolveIbgeCode(normalizedCity, company.uf, null)
+    : null;
   emitter.address = { city: company.city, uf: company.uf };
   try {
     const fiscalData = await lookupCompanyFiscalData(company.cnpj);
@@ -414,7 +419,7 @@ async function loadCompanyEmitter(companyId) {
       cep: address.cep,
       phone: address.telefone,
     };
-    if (!emitter.codigoIbge) {
+    if (!emitter.codigoIbge && normalizedCity) {
       emitter.codigoIbge = await resolveIbgeCode(
         emitter.address.city,
         emitter.address.uf,
@@ -713,10 +718,11 @@ function buildValidationPayload(note, company, emitter) {
     ufAutorizadora: company.uf,
     emitente: {
       cnpj: company.cnpj,
-      ie: company.stateRegistration,
+      ie: company.stateRegistration || emitter?.stateRegistration || null,
       razaoSocial: company.legalName,
       uf: company.uf,
       municipio: company.city,
+      codigoIbge: emitter?.codigoIbge || null,
       crt: emitter?.crt || null,
     },
     destinatario: {
@@ -1384,7 +1390,7 @@ async function performMockTransmission({ request, note, emitter }) {
     cStat: "104",
     xMotivo: "Lote processado",
     nRec: receipt,
-    protocolo,
+    protocolo: protocol,
   });
 
   const stageOne = await prisma.$transaction(async (tx) => {
@@ -1954,7 +1960,7 @@ async function updateMockAuthorizationStage({ request, noteId, emitter, accessKe
         companyId: request.company.id,
         cStat: "100",
         xMotivo: "Autorizado o uso da NF-e",
-        protocolo,
+        protocolo: protocol,
         ambiente: note.ambiente,
         dataAutorizacao: authorizedAt,
         xmlProtocolo: xml,
@@ -1962,7 +1968,7 @@ async function updateMockAuthorizationStage({ request, noteId, emitter, accessKe
       update: {
         cStat: "100",
         xMotivo: "Autorizado o uso da NF-e",
-        protocolo,
+        protocolo: protocol,
         ambiente: note.ambiente,
         dataAutorizacao: authorizedAt,
         xmlProtocolo: xml,
@@ -2006,7 +2012,7 @@ async function updateMockAuthorizationStage({ request, noteId, emitter, accessKe
         status: "AUTORIZADA",
         canTransmit: false,
         chaveAcesso: accessKey,
-        protocolo,
+        protocolo: protocol,
         xmlAssinado: xml,
         xmlTransmitido: xml,
         xmlRetorno: authorizationReturnXml,
