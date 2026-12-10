@@ -11,23 +11,130 @@ function round2(value) {
   return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 }
 
+const MARKETPLACE_PROVIDERS = Object.freeze([
+  {
+    provider: "MERCADO_LIVRE",
+    label: "Mercado Livre",
+    shortLabel: "ML",
+    slug: "mercado-livre",
+    prefix: "MLB",
+    comingSoon: false,
+    ugcReady: false,
+    orangeCartReady: false,
+    checkOAuthEnv: () => Boolean(process.env.ML_CLIENT_ID && process.env.ML_CLIENT_SECRET),
+  },
+  {
+    provider: "SHOPEE",
+    label: "Shopee",
+    shortLabel: "Shopee",
+    slug: "shopee",
+    prefix: "SHP",
+    comingSoon: false,
+    ugcReady: false,
+    orangeCartReady: false,
+    checkOAuthEnv: () => Boolean(process.env.SHOPEE_PARTNER_ID && process.env.SHOPEE_PARTNER_KEY),
+  },
+  {
+    provider: "AMAZON",
+    label: "Amazon",
+    shortLabel: "Amazon",
+    slug: "amazon",
+    prefix: "AMZ",
+    comingSoon: false,
+    ugcReady: false,
+    orangeCartReady: false,
+    checkOAuthEnv: () => Boolean(process.env.AMAZON_CLIENT_ID),
+  },
+  {
+    provider: "MAGALU",
+    label: "Magalu",
+    shortLabel: "Magalu",
+    slug: "magalu",
+    prefix: "MGL",
+    comingSoon: false,
+    ugcReady: false,
+    orangeCartReady: false,
+    checkOAuthEnv: () => Boolean(process.env.MAGALU_CLIENT_ID),
+  },
+  {
+    provider: "SHEIN",
+    label: "Shein",
+    shortLabel: "Shein",
+    slug: "shein",
+    prefix: "SHN",
+    comingSoon: false,
+    ugcReady: false,
+    orangeCartReady: false,
+    checkOAuthEnv: () => Boolean(process.env.SHEIN_CLIENT_ID),
+  },
+  {
+    provider: "TIKTOK_SHOP",
+    label: "TikTok Shop",
+    shortLabel: "TikTok Shop",
+    slug: "tiktok-shop",
+    prefix: "TTS",
+    comingSoon: false,
+    ugcReady: true,
+    orangeCartReady: true,
+    checkOAuthEnv: () => Boolean(process.env.TIKTOK_SHOP_APP_KEY),
+  },
+]);
+
+const PROVIDER_META_MAP = new Map(MARKETPLACE_PROVIDERS.map((p) => [p.provider, p]));
+
 function getOAuthStatus() {
   return {
     hasMlOAuth: Boolean(process.env.ML_CLIENT_ID && process.env.ML_CLIENT_SECRET),
     hasShopeeOAuth: Boolean(process.env.SHOPEE_PARTNER_ID && process.env.SHOPEE_PARTNER_KEY),
+    hasAmazonOAuth: Boolean(process.env.AMAZON_CLIENT_ID),
+    hasMagaluOAuth: Boolean(process.env.MAGALU_CLIENT_ID),
+    hasSheinOAuth: Boolean(process.env.SHEIN_CLIENT_ID),
+    hasTiktokShopOAuth: Boolean(process.env.TIKTOK_SHOP_APP_KEY),
   };
 }
 
+function getMarketplaceCatalog() {
+  return MARKETPLACE_PROVIDERS.map((item) => {
+    const hasOAuthEnv = item.checkOAuthEnv();
+    return {
+      provider: item.provider,
+      label: item.label,
+      slug: item.slug,
+      comingSoon: item.comingSoon,
+      hasOAuthEnv,
+      mode: hasOAuthEnv ? "OAUTH" : "DEMO",
+      ugcReady: item.ugcReady,
+      orangeCartReady: item.orangeCartReady,
+    };
+  });
+}
+
+function getProviderMeta(provider) {
+  return PROVIDER_META_MAP.get(provider) || MARKETPLACE_PROVIDERS[0];
+}
+
 function normalizeProvider(raw) {
-  const value = String(raw || "").trim().toUpperCase().replace(/-/g, "_");
+  const value = String(raw || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
   if (value === "ML" || value === "MERCADOLIVRE" || value === "MERCADO_LIVRE") {
     return "MERCADO_LIVRE";
   }
-  if (value === "SHOPEE") {
+  if (value === "SHOPEE" || value === "SHP") {
     return "SHOPEE";
   }
+  if (value === "AMAZON" || value === "AMZ") {
+    return "AMAZON";
+  }
+  if (value === "MAGALU" || value === "MAGAZINE_LUIZA" || value === "MAGAZINELUIZA" || value === "MGL") {
+    return "MAGALU";
+  }
+  if (value === "SHEIN" || value === "SHN") {
+    return "SHEIN";
+  }
+  if (value === "TIKTOK_SHOP" || value === "TIKTOKSHOP" || value === "TIKTOK" || value === "TTS") {
+    return "TIKTOK_SHOP";
+  }
   throw new AppError(
-    "Provedor de marketplace inválido. Use MERCADO_LIVRE ou SHOPEE.",
+    "Provedor de marketplace inválido. Use MERCADO_LIVRE, SHOPEE, AMAZON, MAGALU, SHEIN ou TIKTOK_SHOP.",
     "INVALID_MARKETPLACE_PROVIDER",
     422,
   );
@@ -113,9 +220,11 @@ marketplacesRouter.get(
       orderBy: { createdAt: "asc" },
     });
     const oauth = getOAuthStatus();
+    const catalog = getMarketplaceCatalog();
     sendSuccess(response, {
       data: accounts,
       accounts,
+      catalog,
       ...oauth,
     });
   }),
@@ -127,20 +236,16 @@ marketplacesRouter.post(
     const companyId = request.company.id;
     const body = request.body || {};
     const provider = normalizeProvider(body.provider);
+    const meta = getProviderMeta(provider);
     const oauth = getOAuthStatus();
-    const isOAuth =
-      (provider === "MERCADO_LIVRE" && oauth.hasMlOAuth) ||
-      (provider === "SHOPEE" && oauth.hasShopeeOAuth);
+    const isOAuth = meta.checkOAuthEnv();
     const mode = isOAuth ? "OAUTH" : "DEMO";
 
-    const defaultShopName =
-      provider === "MERCADO_LIVRE"
-        ? `${request.company.tradeName || request.company.legalName} (ML)`
-        : `${request.company.tradeName || request.company.legalName} (Shopee)`;
+    const defaultShopName = `${request.company.tradeName || request.company.legalName} (${meta.shortLabel})`;
     const shopName = String(body.shopName || defaultShopName).trim().slice(0, 160);
     const sellerId = body.sellerId
       ? String(body.sellerId).trim().slice(0, 80)
-      : `${provider === "SHOPEE" ? "SHP" : "MLB"}-${companyId.slice(0, 8).toUpperCase()}`;
+      : `${meta.prefix}-${companyId.slice(0, 8).toUpperCase()}`;
 
     const account = await prisma.$transaction(async (tx) => {
       const upserted = await tx.marketplaceAccount.upsert({
@@ -322,8 +427,9 @@ marketplacesRouter.post(
         },
       ];
       const totalAmount = round2(unitPrice);
-      const externalOrderId = `${account.provider === "SHOPEE" ? "SHP" : "MLB"}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-      const buyerName = `Comprador ${account.provider === "SHOPEE" ? "Shopee" : "Mercado Livre"} #${externalOrderId.slice(-4)}`;
+      const meta = getProviderMeta(account.provider);
+      const externalOrderId = `${meta.prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const buyerName = `Comprador ${meta.label} #${externalOrderId.slice(-4)}`;
 
       const synced = await prisma.$transaction(async (tx) => {
         const graph = await createMarketplaceOrderGraph(tx, {

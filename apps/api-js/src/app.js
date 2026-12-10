@@ -56,6 +56,7 @@ import { financeRouter, payablesRouter } from "./modules/finance/finance.routes.
 import { nfseRouter } from "./modules/nfse/nfse.routes.js";
 import { operationsRouter } from "./modules/operations/operations.routes.js";
 import { marketplacesRouter } from "./modules/marketplaces/marketplaces.routes.js";
+import { pdvRouter } from "./modules/pdv/pdv.routes.js";
 import { usersRouter } from "./modules/users/users.routes.js";
 
 export const app = express();
@@ -123,6 +124,7 @@ companyApiRouter.use("/:companyId/payables", payablesRouter);
 companyApiRouter.use("/:companyId/nfse", nfseRouter);
 companyApiRouter.use("/:companyId/operations", operationsRouter);
 companyApiRouter.use("/:companyId/marketplaces", marketplacesRouter);
+companyApiRouter.use("/:companyId/pdv", pdvRouter);
 companyApiRouter.use("/:companyId/users", usersRouter);
 companyApiRouter.use("/:companyId/fiscal-ai", fiscalAiCompanyRouter);
 companyApiRouter.use("/:companyId/accountant-links", companyAccountantLinksRouter);

@@ -672,10 +672,17 @@ export async function runAutomationRules(
 }
 
 // ============================================================================
-// 2.3 Marketplaces (Mercado Livre + Shopee)
+// 2.3 Marketplaces (Mercado Livre, Shopee, Amazon, Magalu, Shein, TikTok Shop)
 // ============================================================================
 
-export type MarketplaceProvider = "MERCADO_LIVRE" | "SHOPEE" | string;
+export type MarketplaceProvider =
+  | "MERCADO_LIVRE"
+  | "SHOPEE"
+  | "AMAZON"
+  | "MAGALU"
+  | "SHEIN"
+  | "TIKTOK_SHOP"
+  | string;
 
 export interface MarketplaceAccountRecord {
   id: string;
@@ -720,6 +727,10 @@ export interface MarketplaceAccountsResponse {
   accounts: MarketplaceAccountRecord[];
   hasMlOAuth: boolean;
   hasShopeeOAuth: boolean;
+  hasAmazonOAuth: boolean;
+  hasMagaluOAuth: boolean;
+  hasSheinOAuth: boolean;
+  hasTiktokOAuth: boolean;
 }
 
 export async function listMarketplaceAccounts(
@@ -731,11 +742,20 @@ export async function listMarketplaceAccounts(
     accounts?: MarketplaceAccountRecord[];
     hasMlOAuth?: boolean;
     hasShopeeOAuth?: boolean;
+    hasAmazonOAuth?: boolean;
+    hasMagaluOAuth?: boolean;
+    hasSheinOAuth?: boolean;
+    hasTiktokOAuth?: boolean;
+    hasTikTokOAuth?: boolean;
   }>(`/companies/${cid}/marketplaces/accounts`);
   return {
     accounts: res.data ?? res.accounts ?? [],
     hasMlOAuth: Boolean(res.hasMlOAuth),
     hasShopeeOAuth: Boolean(res.hasShopeeOAuth),
+    hasAmazonOAuth: Boolean(res.hasAmazonOAuth),
+    hasMagaluOAuth: Boolean(res.hasMagaluOAuth),
+    hasSheinOAuth: Boolean(res.hasSheinOAuth),
+    hasTiktokOAuth: Boolean(res.hasTiktokOAuth ?? res.hasTikTokOAuth),
   };
 }
 

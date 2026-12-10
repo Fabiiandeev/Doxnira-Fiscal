@@ -528,8 +528,9 @@ export function buildIntelligenceModules(snapshot, score, radarAlerts) {
 
 export function answerFiscalQuestion(question, overview) {
   const q = String(question || "").toLowerCase();
-  const { score, radar, autopilot, intelligence } = overview;
+  const { score, radar, autopilot, intelligence, realData } = overview;
   const openAlerts = radar.filter((a) => a.status !== "RESOLVED");
+  const live = realData || null;
 
   if (q.includes("rejeit") || q.includes("cstat") || q.includes("sefaz")) {
     const count = intelligence.fiscal.rejectedNotesCount;
@@ -545,6 +546,7 @@ export function answerFiscalQuestion(question, overview) {
       actions: count > 0 ? [{ label: "Ver rejeições", href: "/rejections" }] : [],
       confidence: 0.96,
       sources: ["nfe_documents", "fiscal_radar"],
+      metrics: live,
     };
   }
 
@@ -558,6 +560,7 @@ export function answerFiscalQuestion(question, overview) {
       actions: [{ label: "Gerenciar certificado", href: "/certificate" }],
       confidence: 0.97,
       sources: ["digital_certificates"],
+      metrics: live,
     };
   }
 
@@ -575,6 +578,7 @@ export function answerFiscalQuestion(question, overview) {
       ],
       confidence: 0.95,
       sources: ["monthly_tax_closings", "fiscal_score"],
+      metrics: live,
     };
   }
 
@@ -589,6 +593,7 @@ export function answerFiscalQuestion(question, overview) {
       ],
       confidence: 0.94,
       sources: ["fiscal_documents", "monthly_tax_closings"],
+      metrics: live,
     };
   }
 
@@ -602,19 +607,134 @@ export function answerFiscalQuestion(question, overview) {
       actions: [{ label: "Abrir Autopilot Fiscal", href: "/fiscal-autopilot" }],
       confidence: 0.95,
       sources: ["alerts", "nfe_documents"],
+      metrics: live,
     };
   }
 
+  if (live && (q.includes("pdv") || q.includes("balc") || q.includes("nfce") || q.includes("nfc-e"))) {
+    const pdv = live.pdvSales;
+    const nfe = live.nfeDocuments;
+    return {
+      answer: `No PDV da empresa constam ${pdv.totalCount} venda(s) registrada(s) somando ${formatBRL(pdv.totalAmount)} (${pdv.todayCount} venda(s) hoje totalizando ${formatBRL(pdv.todayAmount)}). No módulo fiscal há ${nfe.nfceCount} NFC-e (modelo 65) emitida(s).`,
+      suggestions: ["Conferir fechamento de caixa do PDV", "Acompanhar NFC-e autorizadas no módulo fiscal"],
+      actions: [{ label: "Abrir PDV", href: "/pdv" }],
+      confidence: 0.97,
+      sources: ["pdv_sales", "nfe_documents"],
+      metrics: live,
+    };
+  }
+
+  if (live && (q.includes("boleto") || q.includes("cnab") || q.includes("cobran"))) {
+    const bol = live.boletos;
+    return {
+      answer: `A empresa possui ${bol.totalCount} boleto(s) registrado(s): ${bol.openCount} em aberto (${formatBRL(bol.openAmount)}), ${bol.overdueCount} vencido(s) (${formatBRL(bol.overdueAmount)}) e ${bol.paidCount} pago(s)/liquidado(s) (${formatBRL(bol.paidAmount)}).`,
+      suggestions:
+        bol.overdueCount > 0
+          ? ["Priorizar a cobrança dos boletos vencidos", "Conferir retorno CNAB para baixa automática"]
+          : ["Acompanhar os boletos a vencer no painel financeiro"],
+      actions: [{ label: "Abrir Boletos", href: "/boletos" }],
+      confidence: 0.97,
+      sources: ["boletos", "receivables"],
+      metrics: live,
+    };
+  }
+
+  if (
+    live &&
+    (q.includes("receber") ||
+      q.includes("pagar") ||
+      q.includes("financeir") ||
+      q.includes("fluxo") ||
+      q.includes("inadimpl") ||
+      q.includes("vencid") ||
+      q.includes("saldo") ||
+      q.includes("caixa"))
+  ) {
+    const rec = live.receivables;
+    const pay = live.payables;
+    const netOpen = round2(rec.openAmount - pay.openAmount);
+    return {
+      answer: `Panorama financeiro real: Contas a Receber tem ${rec.openCount} título(s) em aberto (${formatBRL(rec.openAmount)}, sendo ${rec.overdueCount} vencido(s) de ${formatBRL(rec.overdueAmount)}) e ${rec.settledCount} liquidado(s) (${formatBRL(rec.settledAmount)}). Contas a Pagar tem ${pay.openCount} título(s) em aberto (${formatBRL(pay.openAmount)}, ${pay.overdueCount} vencido(s)) e ${pay.paidCount} pago(s) (${formatBRL(pay.paidAmount)}). Saldo líquido previsto em aberto: ${formatBRL(netOpen)}.`,
+      suggestions: [
+        "Monitorar títulos vencidos no fluxo de caixa",
+        "Conciliar recebimentos de PDV e boletos liquidados",
+      ],
+      actions: [{ label: "Abrir Financeiro", href: "/finance" }],
+      confidence: 0.97,
+      sources: ["receivables", "payables", "boletos"],
+      metrics: live,
+    };
+  }
+
+  if (live && (q.includes("produto") || q.includes("estoque") || q.includes("ncm"))) {
+    const prod = live.products;
+    return {
+      answer: `Cadastro real de produtos: ${prod.totalActive} produto(s) ativo(s), sendo ${prod.withNcm} com NCM preenchido e ${prod.lowStockCount} com estoque baixo/mínimo atingido (${prod.outOfStockCount} zerado(s) ou negativo(s)).`,
+      suggestions:
+        prod.lowStockCount > 0
+          ? ["Repor os produtos com estoque mínimo atingido", "Validar NCM dos produtos pendentes"]
+          : ["Manter o cadastro de NCM e estoque sempre atualizado"],
+      actions: [{ label: "Abrir Produtos", href: "/products" }],
+      confidence: 0.97,
+      sources: ["products", "stock_movements"],
+      metrics: live,
+    };
+  }
+
+  if (live && (q.includes("cliente") || q.includes("comprador") || q.includes("carteira"))) {
+    const cli = live.clients;
+    return {
+      answer: `A empresa possui ${cli.totalCount} cliente(s) cadastrado(s) na base ativa (${cli.pjCount} PJ e ${cli.pfCount} PF).`,
+      suggestions: ["Manter dados cadastrais e inscrição estadual dos clientes atualizados para evitar rejeições SEFAZ."],
+      actions: [{ label: "Abrir Clientes", href: "/clients" }],
+      confidence: 0.97,
+      sources: ["clients"],
+      metrics: live,
+    };
+  }
+
+  if (live && (q.includes("nota") || q.includes("nfe") || q.includes("nf-e") || q.includes("faturament") || q.includes("emitid"))) {
+    const nfe = live.nfeDocuments;
+    return {
+      answer: `Documentos fiscais emitidos pela empresa: ${nfe.totalCount} nota(s) no total (${nfe.authorizedCount} autorizada(s) somando ${formatBRL(nfe.authorizedTotalAmount)}, ${nfe.nfceCount} NFC-e modelo 65 e ${nfe.rejectedCount} rejeitada(s)/com erro).`,
+      suggestions:
+        nfe.rejectedCount > 0
+          ? ["Corrigir as notas rejeitadas para regularizar o faturamento"]
+          : ["Acompanhar o fechamento mensal das notas autorizadas"],
+      actions: [{ label: "Abrir Notas Fiscais", href: "/nfe" }],
+      confidence: 0.97,
+      sources: ["nfe_documents", "nfe_totals"],
+      metrics: live,
+    };
+  }
+
+  const liveSummary = live
+    ? ` Dados reais da empresa: ${live.nfeDocuments.totalCount} NF-e/NFC-e (${live.nfeDocuments.authorizedCount} autorizadas, ${formatBRL(live.nfeDocuments.authorizedTotalAmount)}), ${live.pdvSales.totalCount} venda(s) no PDV (${formatBRL(live.pdvSales.totalAmount)}), ${live.receivables.openCount} conta(s) a receber em aberto (${formatBRL(live.receivables.openAmount)}), ${live.payables.openCount} conta(s) a pagar em aberto (${formatBRL(live.payables.openAmount)}), ${live.boletos.openCount} boleto(s) em aberto (${formatBRL(live.boletos.openAmount)}), ${live.products.totalActive} produto(s) ativo(s) e ${live.clients.totalCount} cliente(s).`
+    : "";
+
   // Resposta geral consolidada (pendências / visão geral)
   return {
-    answer: `Resumo fiscal da empresa: Score ${score.value}/100 (${score.classification}), ${openAlerts.length} alerta(s) em aberto no Radar Fiscal, ${intelligence.fiscal.rejectedNotesCount} nota(s) rejeitada(s), prontidão SPED de ${intelligence.fiscal.spedReadinessPct}% e ${autopilot.summary.autoSafeCount} item(ns) prontos para correção automática.`,
+    answer: `Resumo fiscal da empresa: Score ${score.value}/100 (${score.classification}), ${openAlerts.length} alerta(s) em aberto no Radar Fiscal, ${intelligence.fiscal.rejectedNotesCount} nota(s) rejeitada(s), prontidão SPED de ${intelligence.fiscal.spedReadinessPct}% e ${autopilot.summary.autoSafeCount} item(ns) prontos para correção automática.${liveSummary}`,
     suggestions: score.recommendedActions.slice(0, 3),
     actions: [
       { label: "Abrir Radar Fiscal", href: "/fiscal-radar" },
       { label: "Abrir Autopilot", href: "/fiscal-autopilot" },
     ],
     confidence: 0.93,
-    sources: ["fiscal_documents", "nfe_documents", "alerts", "digital_certificates", "monthly_tax_closings"],
+    sources: [
+      "fiscal_documents",
+      "nfe_documents",
+      "receivables",
+      "payables",
+      "boletos",
+      "products",
+      "clients",
+      "pdv_sales",
+      "alerts",
+      "digital_certificates",
+      "monthly_tax_closings",
+    ],
+    metrics: live,
   };
 }
 
@@ -780,6 +900,246 @@ export async function getFiscalAiOverview(companyId) {
     // fallback seguro
   }
 
+  // 8. Dados operacionais e financeiros REAIS da empresa ativa (NfeDocument, Receivable, Payable, Boleto, Product, Client, PdvSale)
+  const now = new Date();
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+
+  const realData = {
+    nfeDocuments: {
+      totalCount: snapshot.totalNfes,
+      authorizedCount: 0,
+      nfceCount: 0,
+      rejectedCount: snapshot.rejectedNfesCount,
+      authorizedTotalAmount: 0,
+    },
+    receivables: {
+      totalCount: 0,
+      openCount: 0,
+      openAmount: 0,
+      overdueCount: 0,
+      overdueAmount: 0,
+      settledCount: 0,
+      settledAmount: 0,
+    },
+    payables: {
+      totalCount: 0,
+      openCount: 0,
+      openAmount: 0,
+      overdueCount: 0,
+      overdueAmount: 0,
+      paidCount: 0,
+      paidAmount: 0,
+    },
+    boletos: {
+      totalCount: 0,
+      openCount: 0,
+      openAmount: 0,
+      overdueCount: 0,
+      overdueAmount: 0,
+      paidCount: 0,
+      paidAmount: 0,
+    },
+    products: {
+      totalActive: snapshot.totalProducts,
+      withNcm: snapshot.productsWithNcm,
+      lowStockCount: 0,
+      outOfStockCount: 0,
+    },
+    clients: {
+      totalCount: 0,
+      pjCount: 0,
+      pfCount: 0,
+    },
+    pdvSales: {
+      totalCount: 0,
+      totalAmount: 0,
+      todayCount: 0,
+      todayAmount: 0,
+    },
+  };
+
+  try {
+    const [authorizedCount, nfceCount, authorizedTotals] = await Promise.all([
+      prisma.nfeDocument.count({ where: { companyId, deletedAt: null, status: "AUTORIZADA" } }),
+      prisma.nfeDocument.count({ where: { companyId, deletedAt: null, modelo: "65" } }),
+      prisma.nfeTotal.aggregate({
+        where: { companyId, document: { deletedAt: null, status: "AUTORIZADA" } },
+        _sum: { valorTotal: true },
+      }),
+    ]);
+    realData.nfeDocuments.authorizedCount = authorizedCount;
+    realData.nfeDocuments.nfceCount = nfceCount;
+    realData.nfeDocuments.authorizedTotalAmount = round2(authorizedTotals._sum.valorTotal);
+  } catch {
+    // fallback seguro
+  }
+
+  try {
+    const [recTotal, recOpen, recOverdue, recSettled] = await Promise.all([
+      prisma.receivable.count({ where: { companyId, status: { not: "CANCELED" } } }),
+      prisma.receivable.aggregate({
+        where: { companyId, status: { in: ["OPEN", "PARTIAL"] } },
+        _count: { id: true },
+        _sum: { amount: true },
+      }),
+      prisma.receivable.aggregate({
+        where: { companyId, status: { in: ["OPEN", "PARTIAL"] }, dueDate: { lt: now } },
+        _count: { id: true },
+        _sum: { amount: true },
+      }),
+      prisma.receivable.aggregate({
+        where: { companyId, status: "SETTLED" },
+        _count: { id: true },
+        _sum: { paidAmount: true, amount: true },
+      }),
+    ]);
+    realData.receivables = {
+      totalCount: recTotal,
+      openCount: recOpen._count.id || 0,
+      openAmount: round2(recOpen._sum.amount),
+      overdueCount: recOverdue._count.id || 0,
+      overdueAmount: round2(recOverdue._sum.amount),
+      settledCount: recSettled._count.id || 0,
+      settledAmount: round2(recSettled._sum.paidAmount || recSettled._sum.amount),
+    };
+  } catch {
+    // fallback seguro
+  }
+
+  try {
+    const [payTotal, payOpen, payOverdue, payPaid] = await Promise.all([
+      prisma.payable.count({ where: { companyId, status: { not: "CANCELED" } } }),
+      prisma.payable.aggregate({
+        where: { companyId, status: { in: ["OPEN", "PARTIAL"] } },
+        _count: { id: true },
+        _sum: { amount: true },
+      }),
+      prisma.payable.aggregate({
+        where: { companyId, status: { in: ["OPEN", "PARTIAL"] }, dueDate: { lt: now } },
+        _count: { id: true },
+        _sum: { amount: true },
+      }),
+      prisma.payable.aggregate({
+        where: { companyId, status: { in: ["PAID", "SETTLED"] } },
+        _count: { id: true },
+        _sum: { amount: true },
+      }),
+    ]);
+    realData.payables = {
+      totalCount: payTotal,
+      openCount: payOpen._count.id || 0,
+      openAmount: round2(payOpen._sum.amount),
+      overdueCount: payOverdue._count.id || 0,
+      overdueAmount: round2(payOverdue._sum.amount),
+      paidCount: payPaid._count.id || 0,
+      paidAmount: round2(payPaid._sum.amount),
+    };
+  } catch {
+    // fallback seguro
+  }
+
+  try {
+    const openBoletoStatuses = [
+      "AGUARDANDO_EMISSAO",
+      "AGUARDANDO_REGISTRO",
+      "REGISTRADO",
+      "EMITIDO",
+      "ENVIADO",
+      "VISUALIZADO",
+      "VENCIDO",
+    ];
+    const [bolTotal, bolOpen, bolOverdue, bolPaid] = await Promise.all([
+      prisma.boleto.count({ where: { companyId, status: { not: "CANCELADO" } } }),
+      prisma.boleto.aggregate({
+        where: { companyId, status: { in: openBoletoStatuses } },
+        _count: { id: true },
+        _sum: { amount: true },
+      }),
+      prisma.boleto.aggregate({
+        where: {
+          companyId,
+          OR: [
+            { status: "VENCIDO" },
+            { status: { in: openBoletoStatuses }, dueDate: { lt: now } },
+          ],
+        },
+        _count: { id: true },
+        _sum: { amount: true },
+      }),
+      prisma.boleto.aggregate({
+        where: { companyId, status: { in: ["PAGO", "LIQUIDADO"] } },
+        _count: { id: true },
+        _sum: { amount: true, paidAmount: true },
+      }),
+    ]);
+    realData.boletos = {
+      totalCount: bolTotal,
+      openCount: bolOpen._count.id || 0,
+      openAmount: round2(bolOpen._sum.amount),
+      overdueCount: bolOverdue._count.id || 0,
+      overdueAmount: round2(bolOverdue._sum.amount),
+      paidCount: bolPaid._count.id || 0,
+      paidAmount: round2(bolPaid._sum.paidAmount || bolPaid._sum.amount),
+    };
+  } catch {
+    // fallback seguro
+  }
+
+  try {
+    const activeProducts = await prisma.product.findMany({
+      where: { companyId, active: true },
+      select: { stock: true, stockMin: true },
+    });
+    let lowStockCount = 0;
+    let outOfStockCount = 0;
+    for (const p of activeProducts) {
+      const stock = Number(p.stock || 0);
+      if (stock <= 0) outOfStockCount += 1;
+      if (p.stockMin !== null && p.stockMin !== undefined && stock <= Number(p.stockMin)) {
+        lowStockCount += 1;
+      }
+    }
+    realData.products.lowStockCount = lowStockCount;
+    realData.products.outOfStockCount = outOfStockCount;
+  } catch {
+    // fallback seguro
+  }
+
+  try {
+    const [totalClients, pjCount, pfCount] = await Promise.all([
+      prisma.client.count({ where: { companyId } }),
+      prisma.client.count({ where: { companyId, tipoPessoa: "PJ" } }),
+      prisma.client.count({ where: { companyId, tipoPessoa: "PF" } }),
+    ]);
+    realData.clients = { totalCount: totalClients, pjCount, pfCount };
+  } catch {
+    // fallback seguro
+  }
+
+  try {
+    const [pdvAll, pdvToday] = await Promise.all([
+      prisma.pdvSale.aggregate({
+        where: { companyId },
+        _count: { id: true },
+        _sum: { totalAmount: true },
+      }),
+      prisma.pdvSale.aggregate({
+        where: { companyId, createdAt: { gte: startOfToday } },
+        _count: { id: true },
+        _sum: { totalAmount: true },
+      }),
+    ]);
+    realData.pdvSales = {
+      totalCount: pdvAll._count.id || 0,
+      totalAmount: round2(pdvAll._sum.totalAmount),
+      todayCount: pdvToday._count.id || 0,
+      todayAmount: round2(pdvToday._sum.totalAmount),
+    };
+  } catch {
+    // fallback seguro
+  }
+
   const score = calculateFiscalScore(snapshot);
   const radar = normalizeRadarAlerts(snapshot.alerts, snapshot.rejectedNfes, snapshot.certificate);
   const autopilot = buildAutopilotState(radar, snapshot, score.value);
@@ -791,6 +1151,7 @@ export async function getFiscalAiOverview(companyId) {
     radar,
     autopilot,
     intelligence,
+    realData,
     rulesCount: snapshot.taxRulesCount,
   };
 }
