@@ -6,7 +6,6 @@ export const requireCompanyAccess = asyncHandler(async (request, _response, next
   const company = await prisma.company.findFirst({
     where: {
       id: request.params.companyId,
-      ownerId: request.user.id,
       status: { not: "deleted" },
     },
     select: {
@@ -36,6 +35,24 @@ export const requireCompanyAccess = asyncHandler(async (request, _response, next
     throw new AppError("Empresa não encontrada.", "COMPANY_NOT_FOUND", 404);
   }
 
+  let companyRole = "OWNER";
+  if (company.ownerId !== request.user.id) {
+    const membership = await prisma.companyUserRole.findUnique({
+      where: {
+        companyId_userId: {
+          companyId: company.id,
+          userId: request.user.id,
+        },
+      },
+      select: { role: true, active: true },
+    });
+    if (!membership || !membership.active) {
+      throw new AppError("Empresa não encontrada.", "COMPANY_NOT_FOUND", 404);
+    }
+    companyRole = membership.role;
+  }
+
   request.company = company;
+  request.companyRole = companyRole;
   next();
 });

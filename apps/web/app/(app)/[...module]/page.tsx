@@ -1,12 +1,12 @@
 import { ModulePlaceholderView } from "@/components/modules/module-placeholder-view";
 import { ModuleView, type ModuleName } from "@/components/modules/module-view";
+import { UsersRealView } from "@/components/settings/users-real-view";
 
 const modules = [
   "companies",
   "manifestations",
   "alerts",
   "reports",
-  "users",
   "settings",
   "help",
   "guides",
@@ -21,7 +21,11 @@ export default async function ModulePage({
   const { module } = await params;
   const [firstSegment] = module;
 
-  if (module.length === 1 && modules.includes(firstSegment as ModuleName)) {
+  if (module.length === 1 && firstSegment === "users") {
+    return <UsersRealView />;
+  }
+
+  if (module.length === 1 && (modules as readonly string[]).includes(firstSegment)) {
     return <ModuleView module={firstSegment as ModuleName} />;
   }
 

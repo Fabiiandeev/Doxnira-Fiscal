@@ -215,7 +215,62 @@ export function CertificateView() {
               <Row label="Início da validade" value={data.validFrom ? formatDate(data.validFrom) : "—"} />
               <Row label="Fim da validade" value={data.validUntil ? formatDate(data.validUntil) : "—"} />
             </dl>
-            {(data.daysRemaining ?? 999) <= 30 && <div className="mt-5 flex items-start gap-3 rounded-2xl bg-pastel-yellow p-4"><AlertTriangle className="mt-0.5 h-4 w-4 text-amber-700" /><p className="text-[10px] text-amber-900">O certificado está próximo do vencimento.</p></div>}
+            <div className="mt-5 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-muted/40 p-3 text-[11px]">
+              <span className="font-extrabold text-ink">Monitoramento de validade:</span>
+              {[
+                { days: 30, label: "30 dias" },
+                { days: 15, label: "15 dias" },
+                { days: 7, label: "7 dias" },
+              ].map((tier) => {
+                const remaining = data.daysRemaining ?? 999;
+                const triggered = remaining <= tier.days;
+                return (
+                  <Badge
+                    key={tier.days}
+                    variant={
+                      !triggered
+                        ? "neutral"
+                        : tier.days === 7
+                          ? "danger"
+                          : tier.days === 15
+                            ? "warning"
+                            : "info"
+                    }
+                  >
+                    Alerta {tier.label}: {triggered ? "Ativo" : "OK"}
+                  </Badge>
+                );
+              })}
+            </div>
+            {(data.daysRemaining ?? 999) <= 0 ? (
+              <div className="mt-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+                <p className="text-xs font-bold text-red-900">
+                  Certificado vencido. Substitua o arquivo A1 imediatamente para restabelecer emissões fiscais.
+                </p>
+              </div>
+            ) : (data.daysRemaining ?? 999) <= 7 ? (
+              <div className="mt-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+                <p className="text-xs font-bold text-red-900">
+                  Alerta crítico (7 dias): restam {data.daysRemaining} dia(s) para o vencimento do certificado digital.
+                </p>
+              </div>
+            ) : (data.daysRemaining ?? 999) <= 15 ? (
+              <div className="mt-4 flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <p className="text-xs font-bold text-amber-900">
+                  Alerta de 15 dias: restam {data.daysRemaining} dia(s) para o vencimento. Providencie a renovação.
+                </p>
+              </div>
+            ) : (data.daysRemaining ?? 999) <= 30 ? (
+              <div className="mt-4 flex items-start gap-3 rounded-2xl bg-pastel-yellow p-4">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <p className="text-xs font-bold text-amber-900">
+                  Alerta de 30 dias: o certificado vence em {data.daysRemaining} dia(s).
+                </p>
+              </div>
+            ) : null}
           </Card>
         </div>
       )}

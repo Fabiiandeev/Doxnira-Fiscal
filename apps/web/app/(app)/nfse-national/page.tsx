@@ -1,7 +1,7 @@
-import { NfseNationalView } from "@/components/nfse-national/nfse-national-view";
+import { NfseView } from "@/components/nfse/nfse-view";
 
 export const metadata = { title: "NFS-e Nacional" };
 
 export default function NfseNationalPage() {
-  return <NfseNationalView />;
+  return <NfseView mode="national" />;
 }
