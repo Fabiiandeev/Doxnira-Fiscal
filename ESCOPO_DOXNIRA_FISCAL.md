@@ -2,8 +2,8 @@
 
 - **Data de atualização:** 2026-12-09
 - **Versão:** `1.0.0` (Monorepo `ns-fiscal-cloud`: `@ns-fiscal/api-js@0.1.0` + `@ns-fiscal/web@0.1.0`)
-- **Commit base:** `32b836a` (Fase 1 concluída: E1–E5 5/5 aprovados)
-- **Status geral:** **FASE 1 APROVADA (E1–E5 5/5)** *(pronto para avançar à Fase 2 — finalizar parciais)*
+- **Commit base:** Fase 2 concluída (`feat/fase-2-finalizar-parciais` mesclada em `master`)
+- **Status geral:** **FASE 2 CONCLUÍDA E TESTADA** *(pronto para iniciar Fase 3 — PDV dedicado + Amazon/Magalu/Shein/TikTok Shop + usabilidade)*
 
 > **Regra de uso:** Este documento é a **fonte da verdade** do Doxnira Fiscal. Toda feature nova, teste de QA e checklist de deploy deve ser conferido e atualizado aqui (ver rodapé).
 
@@ -25,7 +25,7 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
   - WEB: `http://localhost:3000` (`doxnira-web.service` — `systemd --user`)
   - API: `http://localhost:3333` (`doxnira-api.service` — `systemd --user`, health em `/api/health`)
   - Watcher de Notas Técnicas: `doxnira-nt-watcher.timer` (diário às 08:00)
-  - Banco local: PostgreSQL 16 em `127.0.0.1:5432`, banco **`ns_fiscal_test`**, **39/39 migrations aplicadas**
+  - Banco local: PostgreSQL 16 em `127.0.0.1:5432`, banco **`ns_fiscal_test`**, **40/40 migrations aplicadas**
   - Credenciais locais: OWNER `admin@nssistemas.com.br` / `123456` | CONTADOR DEMO `contador@doxnira.com.br` / `123456`
 - [ ] **Produção (Remoto):** **PENDENTE** (GitHub/Vercel/PostgreSQL remoto ainda não provisionados; ver Seção 8).
 
@@ -72,7 +72,7 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
 - [ ] `/cte`, `/cte/[id]` — **CT-e (Mod. 57 / OS 67)**: emissão (`POST /cte` / `from-nfe`), importação XML terceiro, DACTE, eventos, cancelamento com estorno automático e cards clicáveis **A Receber** / **A Pagar**. **Status: PRONTO.**
 - [ ] `/mdfe`, `/mdfe/emitir` — **MDF-e (Mod. 58 — 3.00a+)**: grafo 27 UFs, eventos (`110111`..`110115`), XML/DAMDFE. **Status: PRONTO.**
 - [ ] `/sped`, `/sintegra`, `/accountant/fiscal-exports` — **SPED & SINTEGRA**: geração, importação, RET, Ajustes e auto-fix PVA. **Status: PRONTO.**
-- [ ] `/nfse`, `/nfse-national` — **NFS-e / Padrão Nacional**. **Status: PARCIAL** *(tela pronta; integração produção com prefeituras/ADN pendente de credencial real)*.
+- [x] `/nfse`, `/nfse-national` — **NFS-e / Padrão Nacional (ADN)**: emissão (modo MOCK ou provedor via env), DANFSe HTML, cancelamento, configuração municipal e amarração automática `NFSE_AUTO` no `Receivable` (estorno no cancelamento). **Status: PRONTO** *(testado ao vivo Fase 2.1; credenciais reais de prefeitura/ADN via env na Fase 4)*.
 - [ ] `/xml-center` (`/xml-fiscal`), `/rejections` (`/rejeicoes`), `/monthly-closing` (`/fechamento-fiscal`), `/tax-forecast` (`/previsao-impostos`), `/guides` (`/guias`), `/nfe-validation`. **Status: PRONTO.**
 
 ### 2.6 Financeiro (Operação)
@@ -84,14 +84,14 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
 - [ ] `/finance` — **Painel Financeiro consolidado** (visão legada unificada). **Status: PRONTO.**
 
 ### 2.7 Commerce & Operação
-- [ ] `/commerce`, `/commerce/products`, `/commerce/listings`, `/commerce/orders`, `/commerce/pricing`, `/commerce/margins`, `/commerce/competition`, `/commerce/opportunities` — **Módulos Commerce** (via `[...module]/page.tsx`). **Status: PARCIAL** *(telas operacionais com dados locais/mock; sem PDV dedicado ainda — backlog)*.
-- [ ] `/stock`, `/purchases`, `/sales`, `/automation` — **Estoque, Compras, Vendas, Automação**. **Status: PARCIAL** *(telas operacionais conectadas aos dados internos; automações externas dependem de SMTP/WhatsApp/Redis em produção)*.
+- [x] `/commerce`, `/commerce/products`, `/commerce/listings`, `/commerce/orders`, `/commerce/pricing`, `/commerce/margins`, `/commerce/competition`, `/commerce/opportunities` — **Módulos Commerce** conectados a `/operations/commerce/overview` com dados reais do banco (zero dados mock fixos). **Status: PRONTO** *(PDV dedicado fica na Fase 3)*.
+- [x] `/stock`, `/purchases`, `/sales`, `/automation` — **Estoque** (`StockMovement` + alerta mínimo), **Compras** (`PurchaseOrder` → `Payable` + entrada estoque), **Vendas** (`SalesOrder` → `Receivable` + baixa estoque + Boleto) e **Automação** (`AutomationRule` gerando alertas internos no sino sem depender de SMTP/WhatsApp). **Status: PRONTO** *(testado ao vivo Fase 2.2)*.
 
 ### 2.8 Marketplaces
-- [ ] `/marketplaces/mercado-livre` — **Mercado Livre**: tela e estrutura prontas. **Status: PARCIAL (somente tela/mock — falta OAuth produção `client_id`/`client_secret`)**.
-- [ ] `/marketplaces/shopee` — **Shopee**: tela e estrutura prontas. **Status: PARCIAL (somente tela/mock — falta OAuth produção)**.
-- [ ] `/marketplaces/accounts`, `/marketplaces/sync`, `/marketplaces/webhooks` — **Contas, Sincronizações, Webhooks**. **Status: PARCIAL (aguardando OAuth produção + Redis ativo)**.
-- [ ] **Amazon, Magalu, Shein, TikTok Shop:** **FALTANDO** *(backlog futuro; sem credenciais/integração real — devem permanecer marcadas como "Em breve")*.
+- [x] `/marketplaces/mercado-livre` — **Mercado Livre**: conectar (Modo Demonstração / OAuth via env), sincronizar produtos/pedidos, importar pedido → `SalesOrder` → `Receivable`, webhook `order_created`/`payment_confirmed`/`order_canceled`. **Status: PRONTO (Modo Demonstração funcional; OAuth produção na Fase 4)**.
+- [x] `/marketplaces/shopee` — **Shopee**: conectar (Modo Demonstração / OAuth via env), sync, importação e webhook. **Status: PRONTO (Modo Demonstração funcional; OAuth produção na Fase 4)**.
+- [x] `/marketplaces/accounts`, `/marketplaces/sync`, `/marketplaces/webhooks` — **Contas, Sincronizações, Webhooks** conectados a `/marketplaces/*`. **Status: PRONTO (Fase 2.3)**.
+- [ ] **Amazon, Magalu, Shein, TikTok Shop:** **FALTANDO** *(escopo da Fase 3.2)*.
 
 ### 2.9 Contabilidade (Portal do Contador)
 - [ ] `/portal-contador` — **Portal do Contador**:
@@ -104,16 +104,17 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
 - [ ] `/boletos` (aba Config Bancária) — **Banco / CNAB 240/400**. **Status: PRONTO.**
 - [ ] `/certificate` — **Certificado Digital A1** (validade exibida; senha nunca exposta). **Status: PRONTO** *(aguardando `.pfx` real de produção)*.
 - [ ] `/settings/subscription` — **Planos e Assinatura**. **Status: PRONTO.**
-- [ ] `/settings/fiscal`, `/settings/integrations`, `/users` — **Configurações Fiscais, Integrações, Usuários**. **Status: PARCIAL** *(telas via `[...module]`; gestão completa de papéis/usuários em produção pendente de revisão na Tarefa 6 de deploy)*.
+- [x] `/users` — **Usuários & Permissões**: criar/editar/desativar usuário por empresa com papéis `OWNER`/`ADMIN`/`CONTADOR`/`OPERADOR`/`VENDEDOR` + Matriz de Permissões da Seção 9 (`GET /users/permissions/me`). **Status: PRONTO** *(testado ao vivo Fase 2.4)*.
+- [x] `/certificate` — **Certificado Digital A1**: validade exibida com alertas diferenciados 30/15/7 dias; senha nunca exposta na API nem no frontend. **Status: PRONTO** *(aguardando `.pfx` real na Fase 4)*.
 
 ---
 
 ## SEÇÃO 3 — MAPA DE BANCO DE DADOS
 
 - **SGBD:** PostgreSQL 16 (`ns_fiscal_test` em homologação local)
-- **Total de models no `apps/api-js/prisma/schema.prisma`:** **113 models**
-- **Total de migrations aplicadas:** **39 / 39** (`prisma migrate deploy` — nenhuma tabela fora de migration)
-- **Última migration aplicada:** `20261209180000_integrate_finance_nfe_cte_boleto`
+- **Total de models no `apps/api-js/prisma/schema.prisma`:** **122 models**
+- **Total de migrations aplicadas:** **40 / 40** (`prisma migrate deploy` — nenhuma tabela fora de migration)
+- **Última migration aplicada:** `20261209220000_fase2_nfse_operations_marketplaces_users`
 - **Atenção operacional:** migration histórica `20260701120000_add_nfe_validation_runs` quebra shadow DB do `prisma migrate dev` (`P3006`). Sempre criar migrations SQL expansivas (`ADD COLUMN IF NOT EXISTS`) e aplicar via `prisma migrate deploy`.
 
 ### Tabelas Críticas e Relacionamentos Principais

@@ -3496,3 +3496,197 @@ model SpedImportSession {
   @@index([companyId, createdAt(sort: Desc)])
   @@map("sped_import_sessions")
 }
+
+model NfseConfig {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @unique @map("company_id") @db.Uuid
+  municipalityCode String?  @map("municipality_code") @db.VarChar(10)
+  municipalityName String?  @map("municipality_name") @db.VarChar(120)
+  uf               String?  @db.VarChar(2)
+  provider         String   @default("PADRAO_NACIONAL_ADN") @db.VarChar(60)
+  mode             String   @default("MOCK") @db.VarChar(20)
+  defaultIssRate   Decimal  @default(5) @map("default_iss_rate") @db.Decimal(5, 2)
+  defaultItemList  String?  @map("default_item_list") @db.VarChar(20)
+  rpsSeries        String   @default("RPS") @map("rps_series") @db.VarChar(10)
+  nextRpsNumber    Int      @default(1) @map("next_rps_number")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("nfse_configs")
+}
+
+model NfseDocument {
+  id                 String    @id @default(uuid()) @db.Uuid
+  companyId          String    @map("company_id") @db.Uuid
+  number             String    @db.VarChar(30)
+  rpsNumber          String?   @map("rps_number") @db.VarChar(30)
+  verificationCode   String?   @map("verification_code") @db.VarChar(60)
+  protocol           String?   @db.VarChar(80)
+  provider           String    @default("PADRAO_NACIONAL_ADN") @db.VarChar(60)
+  mode               String    @default("MOCK") @db.VarChar(20)
+  municipalityCode   String?   @map("municipality_code") @db.VarChar(10)
+  municipalityName   String?   @map("municipality_name") @db.VarChar(120)
+  uf                 String?   @db.VarChar(2)
+  clientId           String?   @map("client_id") @db.Uuid
+  takerName          String    @map("taker_name") @db.VarChar(255)
+  takerDocument      String?   @map("taker_document") @db.VarChar(20)
+  takerEmail         String?   @map("taker_email") @db.VarChar(180)
+  serviceCode        String?   @map("service_code") @db.VarChar(20)
+  serviceDescription String    @map("service_description") @db.Text
+  serviceAmount      Decimal   @map("service_amount") @db.Decimal(15, 2)
+  issRate            Decimal   @default(5) @map("iss_rate") @db.Decimal(5, 2)
+  issAmount          Decimal   @default(0) @map("iss_amount") @db.Decimal(15, 2)
+  netAmount          Decimal   @map("net_amount") @db.Decimal(15, 2)
+  dueDate            DateTime? @map("due_date")
+  status             String    @default("AUTHORIZED") @db.VarChar(30)
+  receivableId       String?   @map("receivable_id") @db.Uuid
+  issuedAt           DateTime  @default(now()) @map("issued_at")
+  canceledAt         DateTime? @map("canceled_at")
+  cancelReason       String?   @map("cancel_reason") @db.Text
+  xmlContent         String?   @map("xml_content") @db.Text
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@index([companyId, status])
+  @@index([companyId, issuedAt(sort: Desc)])
+  @@map("nfse_documents")
+}
+
+model PurchaseOrder {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  number       String    @db.VarChar(30)
+  supplierId   String?   @map("supplier_id") @db.Uuid
+  supplierName String    @map("supplier_name") @db.VarChar(255)
+  supplierCnpj String?   @map("supplier_cnpj") @db.VarChar(20)
+  itemsJson    Json      @map("items_json")
+  totalAmount  Decimal   @map("total_amount") @db.Decimal(15, 2)
+  dueDate      DateTime? @map("due_date")
+  status       String    @default("OPEN") @db.VarChar(30)
+  payableId    String?   @map("payable_id") @db.Uuid
+  nfeEntryId   String?   @map("nfe_entry_id") @db.Uuid
+  notes        String?   @db.Text
+  receivedAt   DateTime? @map("received_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@index([companyId, status])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("purchase_orders")
+}
+
+model SalesOrder {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  number        String    @db.VarChar(30)
+  channel       String    @default("DIRECT") @db.VarChar(40)
+  externalId    String?   @map("external_id") @db.VarChar(120)
+  clientId      String?   @map("client_id") @db.Uuid
+  clientName    String    @map("client_name") @db.VarChar(255)
+  clientDoc     String?   @map("client_doc") @db.VarChar(20)
+  sellerUserId  String?   @map("seller_user_id") @db.Uuid
+  itemsJson     Json      @map("items_json")
+  subtotal      Decimal   @db.Decimal(15, 2)
+  discount      Decimal   @default(0) @db.Decimal(15, 2)
+  totalAmount   Decimal   @map("total_amount") @db.Decimal(15, 2)
+  paymentMethod String    @default("BOLETO") @map("payment_method") @db.VarChar(40)
+  dueDate       DateTime? @map("due_date")
+  status        String    @default("OPEN") @db.VarChar(30)
+  nfeDocumentId String?   @map("nfe_document_id") @db.Uuid
+  receivableId  String?   @map("receivable_id") @db.Uuid
+  boletoId      String?   @map("boleto_id") @db.Uuid
+  stockDeducted Boolean   @default(false) @map("stock_deducted")
+  notes         String?   @db.Text
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([companyId, status])
+  @@index([companyId, channel])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("sales_orders")
+}
+
+model AutomationRule {
+  id              String    @id @default(uuid()) @db.Uuid
+  companyId       String    @map("company_id") @db.Uuid
+  ruleType        String    @map("rule_type") @db.VarChar(50)
+  name            String    @db.VarChar(140)
+  enabled         Boolean   @default(true)
+  thresholdNumber Int?      @map("threshold_number")
+  channel         String    @default("INTERNAL_ALERT") @db.VarChar(40)
+  lastRunAt       DateTime? @map("last_run_at")
+  lastAlertsCount Int       @default(0) @map("last_alerts_count")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@unique([companyId, ruleType])
+  @@index([companyId])
+  @@map("automation_rules")
+}
+
+model MarketplaceAccount {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  provider    String    @db.VarChar(40)
+  mode        String    @default("DEMO") @db.VarChar(20)
+  shopName    String    @map("shop_name") @db.VarChar(160)
+  sellerId    String?   @map("seller_id") @db.VarChar(80)
+  status      String    @default("CONNECTED") @db.VarChar(30)
+  lastSyncAt  DateTime? @map("last_sync_at")
+  syncedItems Int       @default(0) @map("synced_items")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@unique([companyId, provider])
+  @@index([companyId])
+  @@map("marketplace_accounts")
+}
+
+model MarketplaceOrder {
+  id              String   @id @default(uuid()) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  provider        String   @db.VarChar(40)
+  externalOrderId String   @map("external_order_id") @db.VarChar(120)
+  buyerName       String   @map("buyer_name") @db.VarChar(255)
+  buyerDoc        String?  @map("buyer_doc") @db.VarChar(20)
+  totalAmount     Decimal  @map("total_amount") @db.Decimal(15, 2)
+  itemsJson       Json     @map("items_json")
+  status          String   @default("IMPORTED") @db.VarChar(30)
+  salesOrderId    String?  @map("sales_order_id") @db.Uuid
+  receivableId    String?  @map("receivable_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([companyId, provider, externalOrderId])
+  @@index([companyId, provider])
+  @@map("marketplace_orders")
+}
+
+model MarketplaceSyncLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  provider      String   @db.VarChar(40)
+  syncType      String   @map("sync_type") @db.VarChar(40)
+  status        String   @default("SUCCESS") @db.VarChar(30)
+  itemsAffected Int      @default(0) @map("items_affected")
+  message       String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("marketplace_sync_logs")
+}
+
+model CompanyUserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String   @default("OPERADOR") @db.VarChar(30)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([companyId, userId])
+  @@index([companyId, role])
+  @@index([userId])
+  @@map("company_user_roles")
+}

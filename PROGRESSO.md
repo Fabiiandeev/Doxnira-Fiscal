@@ -16,16 +16,20 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **FASE 1 CONCLUÍDA (E1–E5 5/5 APROVADO)** — pronto para limpeza controlada de dados de teste (com confirmação do dono) e início da **FASE 2** (finalizar parciais: NFS-e, Commerce/Estoque/Compras/Vendas/Automação, Marketplaces ML/Shopee e Usuários/Permissões).
+- **FASE 2 CONCLUÍDA E TESTADA NA `master`** (40/40 migrations, NFS-e + Financeiro, Commerce/Estoque/Compras/Vendas/Automação, Marketplaces ML/Shopee e Usuários/Papéis/Certificado) — pronto para iniciar **FASE 3** (3.1 PDV Dedicado + 3.2 Amazon/Magalu/Shein/TikTok Shop + 3.3 Usabilidade).
 
 ## Onde parei
-- **Última entrega concluída (FASE 1 — Reteste E1, E2 e NFC-e PIX 100% Aprovado):**
-  - Relatório gravado em [TESTE_INTEGRACAO_E1_E5_RETESTE.md](TESTE_INTEGRACAO_E1_E5_RETESTE.md): E1 (`AUTORIZADA` + `NFE_AUTO` + Boleto `422` → `REGISTRADO` → `boleto_pago` mantém `OPEN` → `boleto_liquidado` vira `SETTLED` + `409 ALREADY_SETTLED_VIA_WEBHOOK`), E2 (cancelamento não pago estorna tudo, cancelamento já pago preserva + alerta `nfe_cancelada_boleto_pago`, CC-e atualiza valor `700 → 750` sem duplicar) e E4 NFC-e PIX R$ 100 (`NFCE_AUTO` nasce `SETTLED`), com delta exato de `+R$ 1.700,00` no Fluxo de Caixa.
-  - [ESCOPO_DOXNIRA_FISCAL.md](ESCOPO_DOXNIRA_FISCAL.md) atualizado com E1, E2 e NFC-e marcados `[x]` TESTADO E APROVADO.
+- **Última entrega concluída (FASE 2 — Finalização dos 4 blocos parciais):**
+  - **Migration #40 (`20261209220000_fase2_nfse_operations_marketplaces_users`):** 9 novos models (`NfseConfig`, `NfseDocument`, `PurchaseOrder`, `SalesOrder`, `AutomationRule`, `MarketplaceAccount`, `MarketplaceOrder`, `MarketplaceSyncLog`, `CompanyUserRole`).
+  - **2.1 NFS-e:** `nfse.routes.js` + `nfse-view.tsx` (`/nfse`, `/nfse-national`) com emissão, DANFSe, cancelamento, config municipal e amarração automática `NFSE_AUTO` no `Receivable`.
+  - **2.2 Commerce/Operação:** `operations.routes.js` + `commerce-real-view.tsx`, `stock-real-view.tsx`, `purchases-real-view.tsx`, `sales-real-view.tsx`, `automation-real-view.tsx` com dados 100% reais do banco e alertas internos no sino.
+  - **2.3 Marketplaces ML/Shopee:** `marketplaces.routes.js` + `marketplaces-real-view.tsx` com Modo Demonstração / OAuth via env, sync, importação de pedido → `SalesOrder` → `Receivable` e webhooks.
+  - **2.4 Usuários/Permissões/Certificado:** `users.routes.js` + `users-real-view.tsx` (`/users`) com papéis `OWNER`/`ADMIN`/`CONTADOR`/`OPERADOR`/`VENDEDOR` + `certificate-view.tsx` (alertas 30/15/7d, senha nunca exposta).
+  - **Validações:** `api-js build` (0 erros), `api-js test:unit` (5/5), `web build` (0 erros), `web test` (36/36), serviços `:3333` e `:3000` (`200`), testes ao vivo da API e das 8 novas telas no navegador aprovados.
 - **Credenciais locais de teste (`ns_fiscal_test`):**
   - **Admin / OWNER:** `admin@nssistemas.com.br` / `123456`
   - **Contador Demo (`ACCOUNTANT`):** `contador@doxnira.com.br` / `123456`
-- **Próximo passo exato:** Confirmar limpeza dos dados de teste no banco local e iniciar **FASE 2 (2.1 NFS-e → 2.2 Commerce/Operação → 2.3 Marketplaces ML/Shopee → 2.4 Configurações/Usuários)**.
+- **Próximo passo exato:** Iniciar **FASE 3** (3.1 PDV Dedicado `/pdv` → 3.2 Amazon/Magalu/Shein/TikTok Shop → 3.3 Usabilidade geral).
 
 ## O que falta fazer (V3 — 5 Correções Prioritárias)
 - [x] **Trava 1:** Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)
