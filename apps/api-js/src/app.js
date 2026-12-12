@@ -58,6 +58,7 @@ import { operationsRouter } from "./modules/operations/operations.routes.js";
 import { marketplacesRouter } from "./modules/marketplaces/marketplaces.routes.js";
 import { pdvRouter } from "./modules/pdv/pdv.routes.js";
 import { usersRouter } from "./modules/users/users.routes.js";
+import { fabricaRouter } from "./modules/fabrica/fabrica.routes.js";
 
 export const app = express();
 const allowedOrigins = env.CORS_ORIGIN.split(",").map((origin) => origin.trim());
@@ -125,6 +126,7 @@ companyApiRouter.use("/:companyId/nfse", nfseRouter);
 companyApiRouter.use("/:companyId/operations", operationsRouter);
 companyApiRouter.use("/:companyId/marketplaces", marketplacesRouter);
 companyApiRouter.use("/:companyId/pdv", pdvRouter);
+companyApiRouter.use("/:companyId/fabrica", fabricaRouter);
 companyApiRouter.use("/:companyId/users", usersRouter);
 companyApiRouter.use("/:companyId/fiscal-ai", fiscalAiCompanyRouter);
 companyApiRouter.use("/:companyId/accountant-links", companyAccountantLinksRouter);

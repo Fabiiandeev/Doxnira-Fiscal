@@ -3746,3 +3746,262 @@ model PdvSale {
   @@index([companyId, createdAt(sort: Desc)])
   @@map("pdv_sales")
 }
+
+// ============================================================================
+// FABRICA DE CALCADO — FASE 1 (MODELO/GRADE/FICHA, BOM, PCP/TALAO, BANCA, APONTAMENTO)
+// ============================================================================
+
+model ShoeModel {
+  id                  String   @id @default(uuid()) @db.Uuid
+  companyId           String   @map("company_id") @db.Uuid
+  code                String   @db.VarChar(40)
+  nomeModelo          String   @map("nome_modelo") @db.VarChar(180)
+  corNome             String   @map("cor_nome") @db.VarChar(80)
+  corPantone          String   @map("cor_pantone") @db.VarChar(40)
+  toleranciaDeltaE    Decimal  @default(1.5) @map("tolerancia_delta_e") @db.Decimal(4, 2)
+  formaId             String   @map("forma_id") @db.VarChar(80)
+  baseTamanho         Int      @default(42) @map("base_tamanho")
+  gradeInicio         Int      @map("grade_inicio")
+  gradeFim            Int      @map("grade_fim")
+  construcao          String   @default("Cimentada/Strobel") @db.VarChar(60)
+  goldenSampleFoto    String?  @map("golden_sample_foto") @db.Text
+  complexidadeBanca   String   @default("medio") @map("complexidade_banca") @db.VarChar(20)
+  leadTimeCorteDias   Int      @default(1) @map("lead_time_corte_dias")
+  leadTimePespontoDias Int     @default(3) @map("lead_time_pesponto_dias")
+  leadTimeMontagemDias Int     @default(2) @map("lead_time_montagem_dias")
+  leadTimeAcabamentoDias Int   @default(1) @map("lead_time_acabamento_dias")
+  detectorMetalObrig  Boolean  @default(false) @map("detector_metal_obrig")
+  precoVendaSugerido  Decimal? @map("preco_venda_sugerido") @db.Decimal(15, 2)
+  status              String   @default("Ativo") @db.VarChar(20)
+  currentTechVersion  Int      @default(1) @map("current_tech_version")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@index([companyId, status])
+  @@index([companyId, nomeModelo])
+  @@map("shoe_models")
+}
+
+model ShoeModelSku {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  modelId     String   @map("model_id") @db.Uuid
+  sku         String   @db.VarChar(80)
+  tamanho     Int
+  linha       String   @default("PRIMEIRA") @db.VarChar(20)
+  barcode     String?  @db.VarChar(60)
+  etiqueta    String?  @db.VarChar(120)
+  precoVenda  Decimal? @map("preco_venda") @db.Decimal(15, 2)
+  saldoPares  Int      @default(0) @map("saldo_pares")
+  reservado   Int      @default(0)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([companyId, sku])
+  @@index([companyId, modelId])
+  @@index([modelId, tamanho, linha])
+  @@map("shoe_model_skus")
+}
+
+model ShoeTechSpec {
+  id                 String   @id @default(uuid()) @db.Uuid
+  companyId          String   @map("company_id") @db.Uuid
+  modelId            String   @map("model_id") @db.Uuid
+  version            Int      @default(1)
+  frozen             Boolean  @default(false)
+  desenhosJson       Json     @map("desenhos_json")
+  bomSummaryRef      String?  @map("bom_summary_ref") @db.VarChar(120)
+  coresPantoneJson   Json     @map("cores_pantone_json")
+  medidasJson        Json     @map("medidas_json")
+  construcaoDetalhe  String   @map("construcao_detalhe") @db.Text
+  montagemJson       Json     @map("montagem_json")
+  logoJson           Json     @map("logo_json")
+  gradingJson        Json     @map("grading_json")
+  embalagemJson      Json     @map("embalagem_json")
+  testesJson         Json     @map("testes_json")
+  changedBy          String?  @map("changed_by") @db.VarChar(160)
+  changeNote         String?  @map("change_note") @db.Text
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@unique([modelId, version])
+  @@index([companyId, modelId])
+  @@map("shoe_tech_specs")
+}
+
+model ShoeBom {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  modelId       String   @map("model_id") @db.Uuid
+  fichaVersao   Int      @default(1) @map("ficha_versao")
+  status        String   @default("INCOMPLETA") @db.VarChar(20)
+  observacoes   String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([modelId, fichaVersao])
+  @@index([companyId, modelId])
+  @@map("shoe_boms")
+}
+
+model ShoeBomItem {
+  id                      String   @id @default(uuid()) @db.Uuid
+  companyId               String   @map("company_id") @db.Uuid
+  bomId                   String   @map("bom_id") @db.Uuid
+  material                String   @db.VarChar(180)
+  categoriaInsumo         String   @default("geral") @map("categoria_insumo") @db.VarChar(40)
+  espessuraGramatura      String?  @map("espessura_gramatura") @db.VarChar(80)
+  corPantone              String?  @map("cor_pantone") @db.VarChar(40)
+  fornecedorId            String?  @map("fornecedor_id") @db.Uuid
+  unidadeCanonica         String   @map("unidade_canonica") @db.VarChar(30)
+  consumoPorParBase       Decimal  @map("consumo_por_par_base") @db.Decimal(12, 4)
+  consumoPorTamanhoJson   Json     @map("consumo_por_tamanho_json")
+  perdaPct                Decimal  @map("perda_pct") @db.Decimal(6, 2)
+  custoUnitario           Decimal  @default(0) @map("custo_unitario") @db.Decimal(15, 4)
+  materialSubstituto      String?  @map("material_substituto") @db.VarChar(180)
+  equivalenciaInsumoJson  Json?    @map("equivalencia_insumo_json")
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  @@index([bomId])
+  @@index([companyId, categoriaInsumo])
+  @@map("shoe_bom_items")
+}
+
+model ShoeMaterialStock {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  materialName  String   @map("material_name") @db.VarChar(180)
+  categoria     String   @default("sola") @db.VarChar(40)
+  tamanho       Int?
+  unidade       String   @default("par") @db.VarChar(30)
+  saldo         Decimal  @default(0) @db.Decimal(15, 4)
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([companyId, categoria, tamanho])
+  @@map("shoe_material_stocks")
+}
+
+model ShoeProductionOrder {
+  id                      String    @id @default(uuid()) @db.Uuid
+  companyId               String    @map("company_id") @db.Uuid
+  talaoNumero             String    @map("talao_numero") @db.VarChar(40)
+  cicloPbc                String?   @map("ciclo_pbc") @db.VarChar(40)
+  pedidoId                String?   @map("pedido_id") @db.VarChar(80)
+  modelId                 String    @map("model_id") @db.Uuid
+  modeloNomeSnapshot      String    @map("modelo_nome_snapshot") @db.VarChar(180)
+  corSnapshot             String    @map("cor_snapshot") @db.VarChar(80)
+  fichaVersaoCongelada    Int       @map("ficha_versao_congelada")
+  fotoModeloSnapshot      String?   @map("foto_modelo_snapshot") @db.Text
+  qtdTotalPares           Int       @map("qtd_total_pares")
+  qtdPorNumeracaoJson     Json      @map("qtd_por_numeracao_json")
+  talaoAuxiliarAviamento  String?   @map("talao_auxiliar_aviamento") @db.Text
+  quantidadeFormas        Int       @default(0) @map("quantidade_formas")
+  qrKitsJson              Json      @map("qr_kits_json")
+  statusPcp               String    @default("Programado") @map("status_pcp") @db.VarChar(30)
+  gargaloSugerido         String?   @map("gargalo_sugerido") @db.VarChar(60)
+  sequenciaConfirmada     Boolean   @default(false) @map("sequencia_confirmada")
+  corteLiberadoTamanhos   Json?     @map("corte_liberado_tamanhos")
+  corteBloqueadoTamanhos  Json?     @map("corte_bloqueado_tamanhos")
+  excecaoGradeMinima      Boolean   @default(false) @map("excecao_grade_minima")
+  excecaoAprovador        String?   @map("excecao_aprovador") @db.VarChar(160)
+  excecaoMotivo           String?   @map("excecao_motivo") @db.Text
+  cortados                Int       @default(0)
+  naBanca                 Int       @default(0) @map("na_banca")
+  retornados              Int       @default(0)
+  montados                Int       @default(0)
+  acabados                Int       @default(0)
+  expedidos               Int       @default(0)
+  dataPrevistaEntrega     DateTime? @map("data_prevista_entrega")
+  custoTeoricoTotal       Decimal   @default(0) @map("custo_teorico_total") @db.Decimal(15, 2)
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+
+  @@unique([companyId, talaoNumero])
+  @@index([companyId, statusPcp])
+  @@index([companyId, modelId])
+  @@map("shoe_production_orders")
+}
+
+model ShoeWorkshop {
+  id                     String   @id @default(uuid()) @db.Uuid
+  companyId              String   @map("company_id") @db.Uuid
+  nome                   String   @db.VarChar(180)
+  cnpj                   String?  @db.VarChar(20)
+  telefone               String   @db.VarChar(30)
+  contato                String?  @db.VarChar(120)
+  endereco               String   @db.VarChar(255)
+  modelosAtendidosJson   Json     @map("modelos_atendidos_json")
+  precosComplexidadeJson Json     @map("precos_complexidade_json")
+  prazoDias              Int      @default(5) @map("prazo_dias")
+  formaPagamento         String   @default("Pix") @map("forma_pagamento") @db.VarChar(30)
+  active                 Boolean  @default(true)
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  @@index([companyId, active])
+  @@map("shoe_workshops")
+}
+
+model ShoeWorkshopDispatch {
+  id                       String    @id @default(uuid()) @db.Uuid
+  companyId                String    @map("company_id") @db.Uuid
+  remessaNumero            String    @map("remessa_numero") @db.VarChar(40)
+  talaoId                  String    @map("talao_id") @db.Uuid
+  bancaId                  String    @map("banca_id") @db.Uuid
+  complexidade             String    @default("medio") @db.VarChar(20)
+  precoPorPar              Decimal   @map("preco_por_par") @db.Decimal(15, 2)
+  kitsEnviadosJson         Json      @map("kits_enviados_json")
+  totalEnviado             Int       @map("total_enviado")
+  materialEnviadoJson      Json?     @map("material_enviado_json")
+  etiquetasJson            Json      @map("etiquetas_json")
+  cfopRemessa              String?   @map("cfop_remessa") @db.VarChar(10)
+  cfopRetorno              String?   @map("cfop_retorno") @db.VarChar(10)
+  comprovanteGerado        Boolean   @default(false) @map("comprovante_gerado")
+  recebimentoConfirmadoEm  DateTime? @map("recebimento_confirmado_em")
+  ocorrenciaRecebimento    String?   @map("ocorrencia_recebimento") @db.Text
+  dataEnvio                DateTime  @default(now()) @map("data_envio")
+  dataRetornoPrevista      DateTime  @map("data_retorno_prevista")
+  paresRetornadosJson      Json?     @map("pares_retornados_json")
+  totalRetornado           Int       @default(0) @map("total_retornado")
+  aprovados                Int       @default(0)
+  retrabalho               Int       @default(0)
+  reprovados               Int       @default(0)
+  perda                    Int       @default(0)
+  motivosDefeitoJson       Json?     @map("motivos_defeito_json")
+  qcConcluido              Boolean   @default(false) @map("qc_concluido")
+  saldoBanca               Int       @map("saldo_banca")
+  valorAPagar              Decimal   @default(0) @map("valor_a_pagar") @db.Decimal(15, 2)
+  payableId                String?   @map("payable_id") @db.Uuid
+  status                   String    @default("RASCUNHO") @db.VarChar(30)
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+
+  @@unique([companyId, remessaNumero])
+  @@index([companyId, talaoId])
+  @@index([companyId, bancaId])
+  @@index([companyId, status])
+  @@map("shoe_workshop_dispatches")
+}
+
+model ShoeStageLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  talaoId       String   @map("talao_id") @db.Uuid
+  etapa         String   @db.VarChar(30)
+  operadorId    String   @map("operador_id") @db.VarChar(120)
+  operadorNome  String?  @map("operador_nome") @db.VarChar(160)
+  qrCodeBipado  String?  @map("qr_code_bipado") @db.VarChar(160)
+  tamanho       Int?
+  qtdApontada   Int      @map("qtd_apontada")
+  loteMaterial  String?  @map("lote_material") @db.VarChar(80)
+  defeito       Boolean  @default(false)
+  observacao    String?  @db.Text
+  fotoDefeito   String?  @map("foto_defeito") @db.Text
+  detalhesJson  Json?    @map("detalhes_json")
+  dataHora      DateTime @default(now()) @map("data_hora")
+
+  @@index([companyId, talaoId, etapa])
+  @@index([companyId, dataHora(sort: Desc)])
+  @@map("shoe_stage_logs")
+}
