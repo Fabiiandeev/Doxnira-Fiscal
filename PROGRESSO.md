@@ -16,18 +16,21 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **FASE 3 CONCLUÍDA E TESTADA NA `master`** (41/41 migrations, PDV Dedicado `/pdv`, 6 Marketplaces incluindo Amazon/Magalu/Shein/TikTok Shop e FiscalAI com dados reais) — pronto para **FASE 4 (Deploy Produção)** e **FASE 5 (Bateria Final de QA)**.
+- **VERTICAL FÁBRICA DE CALÇADO — FASE 1 (FÁBRICA CORE) CONCLUÍDA E TESTADA** (42/42 migrations, 134 models, 51/51 asserções E2E do Lote Piloto de 24 pares + 8/8 rotas Desktop/Mobile 375px OK) — pronto para iniciar **FASE 2 (Qualidade AQL + Custeio Real + Estoque por Par)**.
 
 ## Onde parei
-- **Última entrega concluída (FASE 3 — Fechar o que faltava no sistema):**
-  - **Migration #41 (`20261209230000_fase3_pdv_cash_register`):** `PdvSession` e `PdvSale` (total: **124 models**, **41/41 migrations**).
-  - **3.1 PDV Dedicado (`/pdv`):** `pdv.routes.js`, `pdv-service.ts`, `pdv-view.tsx`, `app/(app)/pdv/page.tsx` — Abrir/Fechar Caixa por forma de pagamento, busca rápida por nome/SKU/código de barras, trava `422 INSUFFICIENT_STOCK` com confirmação opcional de estoque negativo, checkout emitindo NFC-e Mod. 65 + `Receivable` (`SETTLED` à vista / `OPEN` boleto) + baixa estoque + Fluxo de Caixa + QR PIX SVG/Copia e Cola; Mobile 375px `bodyScrollW: 367`.
-  - **3.2 Marketplaces (Amazon, Magalu, Shein, TikTok Shop):** `marketplaces.routes.js` + `marketplaces-real-view.tsx` + `app-shell.tsx` cobrindo todos os 6 canais com badge "Em breve • Modo Demonstração" (TikTok Shop preparado para UGC/Carrinho Laranja).
-  - **3.3 FiscalAI com dados reais:** `fiscal-ai-intelligence.service.js` + `fiscal-auditor.routes.js` consultando `NfeDocument`, `Receivable`, `Payable`, `Boleto`, `Product`, `Client` e `PdvSale` reais da empresa ativa (7/7 unit tests verdes + verificado ao vivo).
+- **Última entrega concluída (Fábrica de Calçado — FASE 1: Fábrica Core 1.1–1.5):**
+  - **Migration #42 (`20261212180000_fabrica_calcado_fase1_core`):** 10 novas tabelas (`shoe_models`, `shoe_model_skus`, `shoe_tech_specs`, `shoe_boms`, `shoe_bom_items`, `shoe_material_stocks`, `shoe_production_orders`, `shoe_workshops`, `shoe_workshop_dispatches`, `shoe_stage_logs`) — total: **134 models**, **42/42 migrations aplicadas em `ns_fiscal_test`**.
+  - **1.1 Modelo + Grade + Ficha Técnica:** `fabrica.routes.js` + `fabrica.service.js` + `/fabrica/modelos`, `/novo`, `/[id]`, `/[id]/ficha` — 1 modelo pai = N SKUs por par (`modelo+cor+numeração`), validação Pantone TCX/TPG/TPX + ΔE00 ≤ 1.5, logo vetorial obrigatório (`.ai/.eps/.svg`, bloqueia `.jpg/.png` `422`), grading EU `6.67 mm`, ficha imutável congelada na abertura de OP (edição gera `v2` preservando `v1`).
+  - **1.2 BOM por Grade:** `/fabrica/bom`, `/novo`, `/[id]` — `% perda` obrigatória (`422`), equivalência obrigatória para sola/palmilha (`422`), BOM incompleta bloqueia abertura de OP (`422`), cálculo aberto de compra (`24 × 0,22 = 5,28 + 10% = 5,81 m²`).
+  - **1.3 PCP + Lote / Talão:** `/fabrica/pcp`, `/fabrica/ordens`, `/novo`, `/[id]` — trava soma da grade = total (`422`), grade mínima 12 pares com exceção aprovador/motivo (`422`), geração de `TAL-YYYY-NNN` + 24 QR Kits, liberação parcial de corte por numeração (`"Falta sola 38: precisa 4, tem 2"` bloqueia só o 38 e libera os demais), PCP `programado × produzido × a produzir`.
+  - **1.4 Banca de Pesponto:** `/fabrica/bancas`, `/fabrica/banca/remessas`, `/novo`, `/[id]`, `/fabrica/banca/saldo` — trava duplicidade CNPJ/telefone (`409`), remessa NUNCA é venda, CFOP vazio bloqueia com `"Validar com contador"` (`422`), comprovante HTML/PDF + etiquetas, retorno `25 > 24` bloqueado (`422`), retorno `23 aprovados + 1 retrabalho` (saldo 1) → aprovação retrabalho (`24 aprovados`), pagamento bloqueado antes do QC (`422`), geração idempotente de `Payable` (`24 × R$ 12,50 = R$ 300,00`, repetição `409`).
+  - **1.5 Apontamento por Etapa:** `/fabrica/apontamento` — ordem obrigatória `corte → pesponto → montagem → acabamento → expedicao` (montagem antes de pesponto bloqueada `422`), `25 > 24` bloqueado (`422`), lote obrigatório no corte + leitura QR, contadores numéricos em tempo real no talão (`cortados=24, retornados=24, montados=24`).
+  - **Validação Completa:** `api-js build` + `test:unit` (5/5) + `fabrica-rules.unit.test.js` (7/7), `web build` (Next.js 15.5.19) + Vitest (36/36), Lote Piloto 24 pares E2E ao vivo (**51/51 asserções PASS**), Navegador Desktop + Mobile 375px (**8/8 rotas com `bodyScrollW: 367 <= 375` e 0 erros**). Trava 1 (CNPJ) e módulos anteriores intactos.
 - **Credenciais locais de teste (`ns_fiscal_test`):**
   - **Admin / OWNER:** `admin@nssistemas.com.br` / `123456`
   - **Contador Demo (`ACCOUNTANT`):** `contador@doxnira.com.br` / `123456`
-- **Próximo passo exato:** Iniciar **FASE 4 (Deploy Produção — 8 pendências da Seção 8)** e/ou **FASE 5 (Bateria Final de QA pelo Escopo)**.
+- **Próximo passo exato:** Iniciar **FASE 2 da Vertical Fábrica de Calçado — Qualidade (AQL ISO 2859-1 + Gates IQC/IPC/PSI + limites lab) + Custeio Real por Par + Estoque por Par**.
 
 ## O que falta fazer (V3 — 5 Correções Prioritárias)
 - [x] **Trava 1:** Pesquisa de CNPJ no Cadastro Fiscal (`JA PRONTO - NAO MEXER`)
