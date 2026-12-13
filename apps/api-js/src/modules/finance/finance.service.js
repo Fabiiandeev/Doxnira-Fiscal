@@ -1272,7 +1272,7 @@ export async function getCashFlow(companyId, query = {}, db = prisma) {
 export async function getDre(companyId, query = {}, db = prisma) {
   const { monthStr, start, end } = parseMonthRange(query.month);
 
-  const [receivables, payables] = await Promise.all([
+  const [receivables, payables, shoeCostings] = await Promise.all([
     db.receivable.findMany({
       where: {
         companyId,
@@ -1298,6 +1298,22 @@ export async function getDre(companyId, query = {}, db = prisma) {
         status: true,
       },
     }),
+    db.shoeCosting
+      ? db.shoeCosting.findMany({
+          where: {
+            companyId,
+            updatedAt: { gte: start, lte: end },
+          },
+          select: {
+            custoMaterialReal: true,
+            custoMaoObra: true,
+            custoBanca: true,
+            custoPerdaCorte: true,
+            custoOverhead: true,
+            custoTooling: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   let nfeRevenue = 0;
@@ -1324,6 +1340,28 @@ export async function getDre(companyId, query = {}, db = prisma) {
     expensesByCategoryMap.set(cat, round2((expensesByCategoryMap.get(cat) || 0) + amt));
   }
 
+  let custoProducaoFabrica = 0;
+  for (const c of shoeCostings) {
+    const loteTotal = round2(
+      Number(c.custoMaterialReal || 0) +
+        Number(c.custoMaoObra || 0) +
+        Number(c.custoBanca || 0) +
+        Number(c.custoPerdaCorte || 0) +
+        Number(c.custoOverhead || 0) +
+        Number(c.custoTooling || 0),
+    );
+    custoProducaoFabrica = round2(custoProducaoFabrica + loteTotal);
+  }
+
+  if (custoProducaoFabrica > 0) {
+    const fabricaCat = "Custo de Produção (Fábrica)";
+    totalExpenses = round2(totalExpenses + custoProducaoFabrica);
+    expensesByCategoryMap.set(
+      fabricaCat,
+      round2((expensesByCategoryMap.get(fabricaCat) || 0) + custoProducaoFabrica),
+    );
+  }
+
   const expensesByCategory = Array.from(expensesByCategoryMap.entries())
     .map(([category, amount]) => ({
       category,
@@ -1348,6 +1386,7 @@ export async function getDre(companyId, query = {}, db = prisma) {
       byCategory: expensesByCategory,
       total: totalExpenses,
     },
+    custoProducaoFabrica,
     profit,
     profitMarginPercent,
   };

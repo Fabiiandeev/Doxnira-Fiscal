@@ -4,7 +4,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
+  Calculator,
   CheckCircle2,
+  ClipboardCheck,
   FileText,
   Plus,
   Printer,
@@ -28,6 +30,8 @@ import { TabelaAcoes } from "@/components/ui/tabela-acoes";
 import {
   confirmOrderSequence,
   createProductionOrder,
+  getCostingDetail,
+  getGradeFuradaAlerts,
   getProductionOrder,
   listProductionOrders,
   listShoeModels,
@@ -259,6 +263,18 @@ export function OrdemFormView() {
     [modelsQuery.data, modelId],
   );
 
+  const gradeFuradaQuery = useQuery({
+    queryKey: ["fabrica", "estoque", "grade-furada", modelId],
+    queryFn: () => getGradeFuradaAlerts({ modeloId: modelId }),
+    enabled: Boolean(modelId),
+    retry: false,
+  });
+
+  const modelGradeFurada = useMemo(() => {
+    const list = gradeFuradaQuery.data?.modelos ?? [];
+    return list.find((m) => m.modelId === modelId) ?? list[0] ?? null;
+  }, [gradeFuradaQuery.data, modelId]);
+
   const sizes = useMemo(() => {
     const start = selectedModel?.gradeInicio ?? 37;
     const end = selectedModel?.gradeFim ?? 44;
@@ -424,6 +440,24 @@ export function OrdemFormView() {
           </div>
         </Card>
 
+        {gradeFuradaQuery.data?.alerta && modelGradeFurada && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-red-300 bg-red-50 p-4 text-xs text-red-900"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+            <div>
+              <p className="font-extrabold text-red-800">
+                Alerta &quot;Grade Furada&quot; em Estoque — {modelGradeFurada.nomeModelo} ({modelGradeFurada.corNome})
+              </p>
+              <p className="mt-0.5">
+                Numerações zeradas (buracos):{" "}
+                <strong>{(modelGradeFurada.buracos ?? []).join(", ") || "—"}</strong>. Considere priorizar esses tamanhos na grade desta ordem.
+              </p>
+            </div>
+          </div>
+        )}
+
         <Card className="p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -541,6 +575,13 @@ export function OrdemDetailView({ id }: { id: string }) {
     queryKey: ["fabrica", "ordens", id],
     queryFn: () => getProductionOrder(id),
     enabled: Boolean(id),
+  });
+
+  const costingQuery = useQuery({
+    queryKey: ["fabrica", "custeio", "detail", id],
+    queryFn: () => getCostingDetail(id),
+    enabled: Boolean(id),
+    retry: false,
   });
 
   const confirmSeqMutation = useMutation({
@@ -669,6 +710,12 @@ export function OrdemDetailView({ id }: { id: string }) {
             <Printer className="h-4 w-4" />
             Imprimir Talão
           </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link href={`/fabrica/qualidade/novo?talaoId=${order.id}`}>
+              <ClipboardCheck className="h-4 w-4" />
+              Nova Inspeção
+            </Link>
+          </Button>
           <Button asChild size="sm">
             <Link href={`/fabrica/banca/remessas/novo?talaoId=${order.id}`}>
               <Truck className="h-4 w-4" />
@@ -700,6 +747,49 @@ export function OrdemDetailView({ id }: { id: string }) {
           </Card>
         ))}
       </div>
+
+      {/* Card Resumo Custeio Real por Par */}
+      {(() => {
+        const c = costingQuery.data?.costing;
+        const teoricoPar =
+          c !== undefined
+            ? Number(c.custoTeoricoPar ?? 0)
+            : order.qtdTotalPares > 0
+              ? Number(order.custoTeoricoTotal || 0) / order.qtdTotalPares
+              : 0;
+        const realPar = c !== undefined ? Number(c.custoRealPar ?? 0) : null;
+        const desvioPct = c !== undefined ? Number(c.desvioPct ?? 0) : null;
+        const overrun = Boolean(c?.alertaEstouro) || (desvioPct !== null && desvioPct > 10);
+
+        return (
+          <Card
+            className={`flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between ${
+              overrun ? "border-red-300 bg-red-50/50" : ""
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-subtle">
+                <Calculator className="h-4 w-4" />
+                <span>Custeio Real por Par</span>
+                {overrun && <Badge variant="danger">Estouro &gt; 10%</Badge>}
+              </div>
+              <p className="mt-1 text-sm font-extrabold text-ink">
+                Custo Teórico {formatCurrency(teoricoPar)} | Custo Real{" "}
+                {realPar !== null ? formatCurrency(realPar) : "Pendente"} | Desvio{" "}
+                {desvioPct !== null
+                  ? `${desvioPct > 0 ? "+" : ""}${desvioPct.toFixed(1)}%`
+                  : "—"}
+              </p>
+            </div>
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/fabrica/custeio/${order.id}`}>
+                <Calculator className="h-4 w-4" />
+                Ver Custeio Detalhado
+              </Link>
+            </Button>
+          </Card>
+        );
+      })()}
 
       {/* Resultado da Liberação de Corte */}
       {(releasedSizes.length > 0 || blockedSizes.length > 0) && (

@@ -209,7 +209,7 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
 | `/api/companies/:cid/alerts` | JWT + Company | `GET /?status=open`, marcar como lido (alimenta Banner + Sino) | [x] Sim (QA-01) |
 | `/api/companies/:cid/dashboard`, `/documents`, `/sync`, `/certificate`, `/tax-settings`, `/monthly-closing`, `/reports`, `/fiscal-ai`, `/transportadoras`, `/cfops`, `/nfe-validation`, `/accountant-links` | JWT + Company | Módulos operacionais e fiscais | [x] Parcial/Sim |
 | `/api/accountant/*` | JWT + `requireAccountantCompanyAccess` | `/dashboard`, `/companies/:cid/fiscal-documents`, `/download-zip`, `/sped-imports`, `/finance-readonly` (`readOnly: true`), `/monthly-closing`, `/fiscal-exports`, `/documents` | [x] Sim (QA-03/E5) |
-| `/api/companies/:cid/fabrica/*` | JWT + Company | **Fábrica de Calçado — Fase 1 (1.1–1.5):** `/modelos`, `/modelos/:id/ficha`, `/modelos/:id/segunda-linha`, `/bom`, `/bom/:id/calcular`, `/insumos/estoque`, `/pcp`, `/ordens`, `/ordens/:id/liberar-corte`, `/bancas`, `/banca/remessas`, `/banca/remessas/:id/{comprovante,confirmar-recebimento,retorno,aprovar-retrabalho,gerar-pagamento}`, `/banca/saldo`, `/apontamento` | [x] Sim (Lote Piloto 24 pares — 51/51) |
+| `/api/companies/:cid/fabrica/*` | JWT + Company | **Fábrica de Calçado — Fase 1 (1.1–1.5):** `/modelos`, `/modelos/:id/ficha`, `/modelos/:id/segunda-linha`, `/bom`, `/bom/:id/calcular`, `/insumos/estoque`, `/pcp`, `/ordens`, `/ordens/:id/liberar-corte`, `/bancas`, `/banca/remessas`, `/banca/remessas/:id/{comprovante,confirmar-recebimento,retorno,aprovar-retrabalho,gerar-pagamento}`, `/banca/saldo`, `/apontamento` **+ Fase 2 (2.1–2.3):** `/qualidade` (`sugestao/:talaoId`, `/:id`, `/:id/lab`, `/:id/aprovar`, `/:id/laudo`), `/custeio` (`/:talaoId`, `/modelo/:modeloId`, `/recalcular/:talaoId`, `/:talaoId/motivo`), `/estoque` (`/:skuId`, `/entrada`, `/reservar`, `/liberar`, `/saida`, `/alertas/grade-furada`, `/bipar`) | [x] Sim (Fase 1: 51/51 + Fase 2: 35/35) |
 | `/api/subscription`, `/api/public/marketing`, `/api/preferences` | JWT / Pública | Assinatura, leads, preferências | [x] Unit Web |
 
 ---
@@ -245,6 +245,7 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
 | **Testes Unitários Backend (`api-js`)** | 2026-12-09 | **5 / 5 PASSOU** | `pnpm --filter @ns-fiscal/api-js test:unit` |
 | **Testes Unitários Frontend (`web`)** | 2026-12-09 | **36 / 36 PASSOU** | `pnpm --filter @ns-fiscal/web test -- --run` |
 | **Fábrica de Calçado — Fase 1 (Lote Piloto 24 pares + 8 telas Mobile 375px)** | 2026-12-12 | **51/51 E2E API + 7/7 Unit Regras + 8/8 Telas (367px ≤ 375px) PASSOU** | `apps/api-js/test/unit/fabrica-rules.unit.test.js` + E2E ao vivo |
+| **Fábrica de Calçado — Fase 2 (Qualidade AQL + Custeio Real + Estoque por Par + Regressão Fase 1)** | 2026-12-13 | **Regressão Fase 1 51/51 + Fase 2 35/35 E2E + 6/6 Unit + 6/6 Telas (367px ≤ 375px) PASSOU** | `apps/api-js/test/unit/fabrica-fase2-rules.unit.test.js` + E2E ao vivo |
 
 ### Testes que FALTAM executar (Fases 2–5)
 - [x] **Reteste QA E1** (aprovado em `TESTE_INTEGRACAO_E1_E5_RETESTE.md`).

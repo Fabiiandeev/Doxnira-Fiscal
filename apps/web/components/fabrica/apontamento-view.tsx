@@ -5,10 +5,12 @@ import {
   AlertTriangle,
   Box,
   CheckCircle2,
+  ClipboardCheck,
   QrCode,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
@@ -163,15 +165,23 @@ export function ApontamentoView() {
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => logsQuery.refetch()}
-          disabled={logsQuery.isFetching}
-        >
-          <RefreshCw className={`h-4 w-4 ${logsQuery.isFetching ? "animate-spin" : ""}`} />
-          Atualizar Histórico
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild size="sm" variant="lime">
+            <Link href={talaoId ? `/fabrica/qualidade/novo?talaoId=${talaoId}` : "/fabrica/qualidade/novo"}>
+              <ClipboardCheck className="h-4 w-4" />
+              Nova Inspeção
+            </Link>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => logsQuery.refetch()}
+            disabled={logsQuery.isFetching}
+          >
+            <RefreshCw className={`h-4 w-4 ${logsQuery.isFetching ? "animate-spin" : ""}`} />
+            Atualizar Histórico
+          </Button>
+        </div>
       </div>
 
       {/* Formulário rápido */}
