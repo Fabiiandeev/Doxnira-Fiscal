@@ -15,8 +15,10 @@ import {
   validateMarketplaceOrderPayload,
   validateMarketplaceReturnPayload,
 } from "./fabrica-fase3.service.js";
+import { blockAccountantWriteMiddleware } from "./fabrica-fase4.service.js";
 
 export const marketplacesFabricaRouter = Router({ mergeParams: true });
+marketplacesFabricaRouter.use(blockAccountantWriteMiddleware);
 
 function serializeMarketplaceOrder(order, extra = {}) {
   if (!order) return null;

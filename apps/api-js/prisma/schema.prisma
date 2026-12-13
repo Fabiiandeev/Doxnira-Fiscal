@@ -4276,3 +4276,27 @@ model ShoeMarketplaceReturn {
   @@index([companyId, status])
   @@map("shoe_marketplace_returns")
 }
+
+// ============================================================================
+// FABRICA DE CALCADO — FASE 4 (PORTAL CONTADOR FABRICA — LOGS & CACHE ZIP POR MES)
+// ============================================================================
+
+model ShoeAccountantZipLog {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountantUserId String   @map("accountant_user_id") @db.Uuid
+  companyId        String   @map("company_id") @db.Uuid
+  mesAno           String   @map("mes_ano") @db.VarChar(7)
+  tipo             String   @db.VarChar(20)
+  fileName         String   @map("file_name") @db.VarChar(255)
+  filePath         String   @map("file_path") @db.Text
+  downloadToken    String   @unique @map("download_token") @db.VarChar(120)
+  arquivosQtd      Int      @default(0) @map("arquivos_qtd")
+  tamanhoBytes     Int      @default(0) @map("tamanho_bytes")
+  expiresAt        DateTime @map("expires_at")
+  ipAddress        String?  @map("ip_address") @db.VarChar(64)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([accountantUserId, companyId, mesAno, tipo, createdAt(sort: Desc)])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("shoe_accountant_zip_logs")
+}

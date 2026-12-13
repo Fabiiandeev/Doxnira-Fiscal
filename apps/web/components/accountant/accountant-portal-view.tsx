@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Download,
   Eye,
+  Factory,
   FileArchive,
   FileKey2,
   FileText,
@@ -1248,17 +1249,30 @@ export function AccountantPortalView() {
                     </div>
                   </div>
 
-                  <Button
-                    size="sm"
-                    className="w-full gap-1.5"
-                    onClick={() => {
-                      setSelectedCompany(item);
-                      setActiveTab("fiscal");
-                    }}
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    Abrir Empresa
-                  </Button>
+                  <div className="flex flex-col gap-2">
+                    <Button
+                      size="sm"
+                      className="w-full gap-1.5"
+                      onClick={() => {
+                        setSelectedCompany(item);
+                        setActiveTab("fiscal");
+                      }}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      Abrir Empresa
+                    </Button>
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="w-full gap-1.5"
+                    >
+                      <Link href={`/portal-contador/empresas/${item.company.id}/fabrica`}>
+                        <Factory className="h-4 w-4" />
+                        Fábrica (Somente Leitura)
+                      </Link>
+                    </Button>
+                  </div>
                 </Card>
               );
             })}
