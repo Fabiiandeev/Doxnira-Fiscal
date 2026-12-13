@@ -4005,3 +4005,132 @@ model ShoeStageLog {
   @@index([companyId, dataHora(sort: Desc)])
   @@map("shoe_stage_logs")
 }
+
+// ============================================================================
+// FABRICA DE CALCADO — FASE 2 (QUALIDADE AQL/GATES/LAB, CUSTEIO REAL, ESTOQUE POR PAR)
+// ============================================================================
+
+model ShoeQualityInspection {
+  id                String    @id @default(uuid()) @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  productionOrderId String    @map("production_order_id") @db.Uuid
+  gate              String    @db.VarChar(16)
+  loteTamanho       Int       @map("lote_tamanho")
+  amostraTamanho    Int       @map("amostra_tamanho")
+  aqlNivel          Decimal   @default(2.5) @map("aql_nivel") @db.Decimal(4, 2)
+  defeitosCriticos  Int       @default(0) @map("defeitos_criticos")
+  defeitosMaiores   Int       @default(0) @map("defeitos_maiores")
+  defeitosMenores   Int       @default(0) @map("defeitos_menores")
+  decisao           String    @db.VarChar(30)
+  motivo            String?   @db.Text
+  laudoUrl          String?   @map("laudo_url") @db.Text
+  laudoTexto        String?   @map("laudo_texto") @db.Text
+  laudoGeradoEm     DateTime? @map("laudo_gerado_em")
+  inspectorId       String    @map("inspector_id") @db.VarChar(120)
+  inspectorNome     String?   @map("inspector_nome") @db.VarChar(160)
+  idempotencyKey    String    @unique @map("idempotency_key") @db.VarChar(160)
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@index([companyId, productionOrderId, gate])
+  @@index([companyId, decisao, createdAt(sort: Desc)])
+  @@map("shoe_quality_inspections")
+}
+
+model ShoeQualityDefect {
+  id                  String   @id @default(uuid()) @db.Uuid
+  inspectionId        String   @map("inspection_id") @db.Uuid
+  parSkuId            String?  @map("par_sku_id") @db.Uuid
+  tipoDefeito         String   @map("tipo_defeito") @db.VarChar(120)
+  gravidade           String   @db.VarChar(20)
+  fotoUrl             String?  @map("foto_url") @db.Text
+  descricao           String?  @db.Text
+  etapaOndeEncontrado String?  @map("etapa_onde_encontrado") @db.VarChar(40)
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  @@index([inspectionId])
+  @@index([parSkuId])
+  @@map("shoe_quality_defects")
+}
+
+model ShoeLabTest {
+  id             String   @id @default(uuid()) @db.Uuid
+  inspectionId   String   @map("inspection_id") @db.Uuid
+  teste          String   @db.VarChar(30)
+  subtipo        String?  @db.VarChar(40)
+  resultadoValor Decimal  @map("resultado_valor") @db.Decimal(15, 4)
+  unidade        String   @db.VarChar(30)
+  limiteMin      Decimal? @map("limite_min") @db.Decimal(15, 4)
+  limiteMax      Decimal? @map("limite_max") @db.Decimal(15, 4)
+  aprovado       Boolean
+  observacao     String?  @db.Text
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([inspectionId])
+  @@index([inspectionId, teste])
+  @@map("shoe_lab_tests")
+}
+
+model ShoeCosting {
+  id                  String   @id @default(uuid()) @db.Uuid
+  companyId           String   @map("company_id") @db.Uuid
+  productionOrderId   String   @unique @map("production_order_id") @db.Uuid
+  custoTeoricoPar     Decimal  @default(0) @map("custo_teorico_par") @db.Decimal(15, 4)
+  custoRealPar        Decimal  @default(0) @map("custo_real_par") @db.Decimal(15, 4)
+  custoMaterialReal   Decimal  @default(0) @map("custo_material_real") @db.Decimal(15, 2)
+  custoMaoObra        Decimal  @default(0) @map("custo_mao_obra") @db.Decimal(15, 2)
+  custoBanca          Decimal  @default(0) @map("custo_banca") @db.Decimal(15, 2)
+  custoPerdaCorte     Decimal  @default(0) @map("custo_perda_corte") @db.Decimal(15, 2)
+  custoOverhead       Decimal  @default(0) @map("custo_overhead") @db.Decimal(15, 2)
+  custoTooling        Decimal  @default(0) @map("custo_tooling") @db.Decimal(15, 2)
+  desvioPar           Decimal  @default(0) @map("desvio_par") @db.Decimal(15, 4)
+  desvioPct           Decimal  @default(0) @map("desvio_pct") @db.Decimal(8, 2)
+  alertaEstouro       Boolean  @default(false) @map("alerta_estouro")
+  motivoEstouro       String?  @map("motivo_estouro") @db.Text
+  estimado            Boolean  @default(false)
+  margemAlertaPct     Decimal  @default(10) @map("margem_alerta_pct") @db.Decimal(6, 2)
+  overheadPct         Decimal  @default(0) @map("overhead_pct") @db.Decimal(6, 2)
+  toolingTotal        Decimal  @default(0) @map("tooling_total") @db.Decimal(15, 2)
+  custoHoraEtapasJson Json?    @map("custo_hora_etapas_json")
+  alertasJson         Json?    @map("alertas_json")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@index([companyId, alertaEstouro])
+  @@index([companyId, updatedAt(sort: Desc)])
+  @@map("shoe_costings")
+}
+
+model ShoeCostingItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  costingId  String   @map("costing_id") @db.Uuid
+  componente String   @db.VarChar(20)
+  descricao  String   @db.VarChar(220)
+  qtd        Decimal  @default(0) @db.Decimal(15, 4)
+  precoUnit  Decimal  @default(0) @map("preco_unit") @db.Decimal(15, 4)
+  total      Decimal  @default(0) @db.Decimal(15, 2)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([costingId])
+  @@index([costingId, componente])
+  @@map("shoe_costing_items")
+}
+
+model ShoeStockMove {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  skuId          String   @map("sku_id") @db.Uuid
+  tipo           String   @db.VarChar(20)
+  qtdPares       Int      @map("qtd_pares")
+  talaoId        String?  @map("talao_id") @db.Uuid
+  pedidoId       String?  @map("pedido_id") @db.VarChar(80)
+  motivo         String?  @db.Text
+  operadorId     String   @map("operador_id") @db.VarChar(120)
+  idempotencyKey String?  @unique @map("idempotency_key") @db.VarChar(160)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([companyId, skuId, createdAt(sort: Desc)])
+  @@index([companyId, tipo])
+  @@index([companyId, talaoId])
+  @@map("shoe_stock_moves")
+}

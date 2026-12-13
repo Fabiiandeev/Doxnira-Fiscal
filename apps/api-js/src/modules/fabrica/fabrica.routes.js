@@ -31,6 +31,8 @@ import {
   validateTechSpecPayload,
   validateWorkshopPrices,
 } from "./fabrica.service.js";
+import { fabricaFase2Router } from "./fabrica-fase2.routes.js";
+import { recalculateOrderCostingSafe } from "./fabrica-fase2.service.js";
 
 export const fabricaRouter = Router({ mergeParams: true });
 
@@ -2026,6 +2028,8 @@ fabricaRouter.post(
       },
     });
 
+    await recalculateOrderCostingSafe(companyId, remessa.talaoId);
+
     return sendSuccess(response, { remessa: serializeDispatch(updated) });
   }),
 );
@@ -2109,6 +2113,8 @@ fabricaRouter.post(
         valorAPagar,
       },
     });
+
+    await recalculateOrderCostingSafe(companyId, remessa.talaoId);
 
     return sendSuccess(response, { remessa: serializeDispatch(updated) });
   }),
@@ -2213,6 +2219,8 @@ fabricaRouter.post(
       },
     });
 
+    await recalculateOrderCostingSafe(companyId, remessa.talaoId);
+
     return sendSuccess(
       response,
       {
@@ -2268,6 +2276,14 @@ fabricaRouter.post(
     });
     if (!talao) {
       throw new AppError("Talão / Ordem de produção não encontrado.", "ORDER_NOT_FOUND", 404);
+    }
+
+    if (talao.statusPcp === "BLOQUEADO_QUALIDADE") {
+      throw new AppError(
+        "Lote bloqueado pela qualidade. Resolva o retrabalho e gere o laudo de aprovação antes de apontar.",
+        "LOT_BLOCKED_BY_QUALITY",
+        422,
+      );
     }
 
     const model = await prisma.shoeModel.findFirst({
@@ -2330,6 +2346,8 @@ fabricaRouter.post(
       },
     });
 
+    await recalculateOrderCostingSafe(companyId, talaoId);
+
     return sendSuccess(
       response,
       {
@@ -2340,3 +2358,5 @@ fabricaRouter.post(
     );
   }),
 );
+
+fabricaRouter.use(fabricaFase2Router);
