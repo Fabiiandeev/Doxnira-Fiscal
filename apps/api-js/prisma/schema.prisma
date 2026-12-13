@@ -4134,3 +4134,145 @@ model ShoeStockMove {
   @@index([companyId, talaoId])
   @@map("shoe_stock_moves")
 }
+
+// ============================================================================
+// FABRICA DE CALCADO — FASE 3 (REPRESENTANTE + CATALOGO + MARKETPLACE 5 CANAIS)
+// ============================================================================
+
+model ShoeSalesRep {
+  id              String   @id @default(uuid()) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  nome            String   @db.VarChar(180)
+  regiao          String?  @db.VarChar(120)
+  telefone        String   @db.VarChar(30)
+  email           String   @db.VarChar(180)
+  comissaoPct     Decimal  @default(5) @map("comissao_pct") @db.Decimal(5, 2)
+  metaParesMensal Int      @default(0) @map("meta_pares_mensal")
+  metaValorMensal Decimal  @default(0) @map("meta_valor_mensal") @db.Decimal(15, 2)
+  ativo           Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([companyId, email])
+  @@index([companyId, ativo])
+  @@map("shoe_sales_reps")
+}
+
+model ShoeRepOrder {
+  id                        String   @id @default(uuid()) @db.Uuid
+  companyId                 String   @map("company_id") @db.Uuid
+  repId                     String   @map("rep_id") @db.Uuid
+  clienteId                 String   @map("cliente_id") @db.Uuid
+  modelId                   String?  @map("model_id") @db.Uuid
+  status                    String   @default("RASCUNHO") @db.VarChar(30)
+  totalPares                Int      @map("total_pares")
+  totalValor                Decimal  @default(0) @map("total_valor") @db.Decimal(15, 2)
+  prontaEntrega             Boolean  @default(false) @map("pronta_entrega")
+  gradeFurada               Boolean  @default(false) @map("grade_furada")
+  posicaoFinanceiraSnapshot Json?    @map("posicao_financeira_snapshot")
+  motivoAprovacao           String?  @map("motivo_aprovacao") @db.Text
+  motivoRejeicao            String?  @map("motivo_rejeicao") @db.Text
+  aprovadorId               String?  @map("aprovador_id") @db.VarChar(120)
+  talaoId                   String?  @map("talao_id") @db.Uuid
+  offlineId                 String?  @unique @map("offline_id") @db.VarChar(160)
+  idempotencyKey            String   @unique @map("idempotency_key") @db.VarChar(160)
+  createdAt                 DateTime @default(now()) @map("created_at")
+  updatedAt                 DateTime @updatedAt @map("updated_at")
+
+  @@index([companyId, repId, status])
+  @@index([companyId, clienteId])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("shoe_rep_orders")
+}
+
+model ShoeRepOrderItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  skuId     String   @map("sku_id") @db.Uuid
+  numeracao Int
+  qtdPares  Int      @map("qtd_pares")
+  precoPar  Decimal  @map("preco_par") @db.Decimal(15, 2)
+  totalItem Decimal  @map("total_item") @db.Decimal(15, 2)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@index([skuId])
+  @@map("shoe_rep_order_items")
+}
+
+model ShoeCatalogItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  modeloId  String   @map("modelo_id") @db.Uuid
+  fotoUrl   String   @map("foto_url") @db.Text
+  destaque  Boolean  @default(false)
+  ordem     Int      @default(0)
+  ativo     Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([companyId, modeloId])
+  @@index([companyId, ativo, ordem])
+  @@map("shoe_catalog_items")
+}
+
+model ShoeMarketplaceOrder {
+  id              String   @id @default(uuid()) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  canal           String   @db.VarChar(20)
+  pedidoExternoId String   @map("pedido_externo_id") @db.VarChar(120)
+  clienteNome     String   @map("cliente_nome") @db.VarChar(180)
+  clienteDoc      String?  @map("cliente_doc") @db.VarChar(30)
+  endereco        String?  @db.Text
+  status          String   @default("NOVO") @db.VarChar(30)
+  gradeFurada     Boolean  @default(false) @map("grade_furada")
+  alertaGradeJson Json?    @map("alerta_grade_json")
+  totalPares      Int      @default(0) @map("total_pares")
+  frete           Decimal  @default(0) @db.Decimal(15, 2)
+  desconto        Decimal  @default(0) @db.Decimal(15, 2)
+  total           Decimal  @default(0) @db.Decimal(15, 2)
+  nfId            String?  @map("nf_id") @db.Uuid
+  receivableId    String?  @map("receivable_id") @db.Uuid
+  idempotencyKey  String   @unique @map("idempotency_key") @db.VarChar(160)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([companyId, canal, pedidoExternoId])
+  @@index([companyId, canal, status])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("shoe_marketplace_orders")
+}
+
+model ShoeMarketplaceItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  skuId     String   @map("sku_id") @db.Uuid
+  numeracao Int
+  qtdPares  Int      @map("qtd_pares")
+  precoPar  Decimal  @map("preco_par") @db.Decimal(15, 2)
+  totalItem Decimal  @map("total_item") @db.Decimal(15, 2)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@index([skuId])
+  @@map("shoe_marketplace_items")
+}
+
+model ShoeMarketplaceReturn {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  orderId      String    @map("order_id") @db.Uuid
+  skuId        String    @map("sku_id") @db.Uuid
+  qtdPares     Int       @map("qtd_pares")
+  motivo       String    @db.Text
+  etiquetaUrl  String    @map("etiqueta_url") @db.Text
+  status       String    @default("SOLICITADA") @db.VarChar(20)
+  estornoValor Decimal   @default(0) @map("estorno_valor") @db.Decimal(15, 2)
+  aprovadoEm   DateTime? @map("aprovado_em")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@index([companyId, orderId])
+  @@index([companyId, status])
+  @@map("shoe_marketplace_returns")
+}

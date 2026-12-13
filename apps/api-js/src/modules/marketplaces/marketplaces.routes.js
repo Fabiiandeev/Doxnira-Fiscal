@@ -4,8 +4,10 @@ import { prisma } from "../../config/prisma.js";
 import { AppError } from "../../utils/app-error.js";
 import { asyncHandler, sendSuccess } from "../../utils/response.js";
 import { writeAudit } from "../audit/audit.service.js";
+import { marketplacesFabricaRouter } from "../fabrica/marketplaces-fabrica.routes.js";
 
 export const marketplacesRouter = Router({ mergeParams: true });
+marketplacesRouter.use(marketplacesFabricaRouter);
 
 function round2(value) {
   return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
