@@ -16,7 +16,7 @@
 - **Cadastros & Outras Bases:** Empresas, Clientes, Fornecedores, Produtos, Serviços, Transportadoras, Certificado A1, Rejeições conectadas à API, Assinaturas, FiscalPay (Payables), base do Portal do Contador (`apps/api-js/src/modules/accountant`).
 
 ## Fazendo agora
-- **VERTICAL FÁBRICA DE CALÇADO — COMPLETA (FASES 1, 2, 3 E 4 CONCLUÍDAS, TESTADAS E INTEGRADAS NA `master`)** — 45/45 migrations, 148 models, **174/174** asserções E2E ao vivo (F1 `51/51` + F2 `35/35` + F3 `45/45` + F4 `43/43`) + **35/35** testes unitários API + **36/36** testes web + **100% Mobile 375px** (`bodyScrollW: 367 <= 375`).
+- **SISTEMA COMPLETO FINALIZADO — ZERO ERRO (VERIFICAÇÃO TOTAL FASES A–F CONCLUÍDA NA `master`)** — 45/45 migrations, 148 models, 90/90 rotas do sidebar mapeadas (0 placeholders genéricos, 0 `"Em breve"`), **174/174** E2E Vertical Fábrica + **E1–E5** + **Jornadas 1–8** + **35/35** unit API + **36/36** web + **Mobile 375px 100%** + `GIT_SECRETS_CLEAN`. Relatório completo em `RELATORIO_VERIFICACAO_TOTAL.md`.
 
 ## Onde parei
 - **Última entrega concluída (Fábrica de Calçado — FASE 4: 4.1 Dashboard 7 Cards + 4.2 Portal do Contador Fábrica Somente Leitura + ZIP por Mês):**

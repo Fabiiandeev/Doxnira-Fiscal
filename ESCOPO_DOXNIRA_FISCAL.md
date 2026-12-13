@@ -251,6 +251,7 @@ O **Doxnira Fiscal** (`NS Fiscal Cloud`) é uma plataforma SaaS multiempresa de 
 | **Fábrica de Calçado — Fase 2 (Qualidade AQL + Custeio Real + Estoque por Par + Regressão Fase 1)** | 2026-12-13 | **Regressão Fase 1 51/51 + Fase 2 35/35 E2E + 6/6 Unit + 6/6 Telas (367px ≤ 375px) PASSOU** | `apps/api-js/test/unit/fabrica-fase2-rules.unit.test.js` + E2E ao vivo |
 | **Fábrica de Calçado — Fase 3 (Representante + Catálogo + Marketplace 5 Canais + Regressões F1/F2)** | 2026-12-13 | **Regressão F1 51/51 + F2 35/35 + Fase 3 45/45 E2E + 8/8 Unit + 7/7 Telas (367px ≤ 375px) PASSOU** | `apps/api-js/test/unit/fabrica-fase3-rules.unit.test.js` + E2E ao vivo |
 | **Fábrica de Calçado — Fase 4 (Dashboard 7 Cards + Portal Contador ZIP + Regressões F1–F3 — VERTICAL COMPLETA)** | 2026-12-13 | **174/174 E2E (F1 51/51 + F2 35/35 + F3 45/45 + F4 43/43) + 35/35 Unit API + 36/36 Web + 3/3 Telas (367px ≤ 375px) PASSOU** | `apps/api-js/test/unit/fabrica-fase4-rules.unit.test.js` + E2E ao vivo |
+| **Verificação Total Fases A–F (SISTEMA COMPLETO FINALIZADO — ZERO ERRO)** | 2026-12-13 | **90/90 rotas sidebar + Jornadas 1–8 + 174/174 E2E + E1–E5 + Mobile 375px + Segurança + 4 correções PASSOU** | `RELATORIO_VERIFICACAO_TOTAL.md` |
 
 ### Testes que FALTAM executar (Fases 2–5)
 - [x] **Reteste QA E1** (aprovado em `TESTE_INTEGRACAO_E1_E5_RETESTE.md`).

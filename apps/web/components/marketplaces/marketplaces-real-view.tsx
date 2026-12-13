@@ -431,7 +431,7 @@ export function MarketplacesRealView({
                     {isOAuth ? (
                       <Badge variant="info">OAuth</Badge>
                     ) : ch.comingSoonDemo ? (
-                      <Badge variant="warning">Em breve • Modo Demonstração</Badge>
+                      <Badge variant="warning">Modo Demonstração</Badge>
                     ) : (
                       <Badge variant="warning">Demo</Badge>
                     )}

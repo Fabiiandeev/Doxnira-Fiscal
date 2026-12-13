@@ -3,8 +3,10 @@
 import { ArrowRight, Compass } from "lucide-react";
 import Link from "next/link";
 
+import { AccountantPortalView } from "@/components/accountant/accountant-portal-view";
 import { MarketplacesRealView } from "@/components/marketplaces/marketplaces-real-view";
 import { FinanceModuleView } from "@/components/modules/finance-module-view";
+import { ModuleView } from "@/components/modules/module-view";
 import { AutomationRealView } from "@/components/operations/automation-real-view";
 import { CommerceRealView } from "@/components/operations/commerce-real-view";
 import { PurchasesRealView } from "@/components/operations/purchases-real-view";
@@ -84,6 +86,18 @@ export function ModulePlaceholderView({ segments }: { segments: string[] }) {
 
   if (path === "/settings/users" || path === "/users") {
     return <UsersRealView />;
+  }
+
+  if (path === "/accountant") {
+    return <AccountantPortalView />;
+  }
+
+  if (path === "/settings/fiscal") {
+    return <ModuleView module="settings" />;
+  }
+
+  if (path === "/settings/integrations") {
+    return <MarketplacesRealView focusChannel="ALL" initialTab="webhooks" />;
   }
 
   const title = titleFromPath(segments);
