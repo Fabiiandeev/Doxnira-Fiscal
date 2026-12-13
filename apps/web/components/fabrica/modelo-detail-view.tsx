@@ -8,6 +8,7 @@ import {
   Layers,
   Plus,
   ShieldCheck,
+  ShoppingCart,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
@@ -124,6 +125,12 @@ export function ModeloDetailView({ id }: { id: string }) {
             <Link href={`/fabrica/bom?modelId=${model.id}`}>
               <ClipboardList className="h-4 w-4" />
               BOM por Grade
+            </Link>
+          </Button>
+          <Button asChild variant="lime" size="sm">
+            <Link href={`/vendas/pedidos-representante/novo?modeloId=${model.id}`}>
+              <ShoppingCart className="h-4 w-4" />
+              Novo Pedido Representante
             </Link>
           </Button>
         </div>

@@ -169,6 +169,10 @@ const navGroups: NavGroup[] = [
     label: "Marketplaces",
     icon: FolderSync,
     items: [
+      { label: "Canais Fábrica (5 Canais)", href: "/marketplaces", icon: Layers },
+      { label: "Pedidos Marketplace", href: "/marketplaces/pedidos", icon: ClipboardList },
+      { label: "NF-e em Lote", href: "/marketplaces/nota-lote", icon: FileOutput },
+      { label: "Devoluções", href: "/marketplaces/devolucoes", icon: RefreshCw },
       { label: "Mercado Livre", href: "/marketplaces/mercado-livre", icon: Package },
       { label: "Shopee", href: "/marketplaces/shopee", icon: ShoppingCart },
       { label: "Amazon", href: "/marketplaces/amazon", icon: Package },
@@ -178,6 +182,16 @@ const navGroups: NavGroup[] = [
       { label: "Contas Conectadas", href: "/marketplaces/accounts", icon: Handshake },
       { label: "Sincronizações", href: "/marketplaces/sync", icon: RefreshCw },
       { label: "Webhooks", href: "/marketplaces/webhooks", icon: Webhook },
+    ],
+  },
+  {
+    id: "vendas-fabrica",
+    label: "Vendas & Catálogo",
+    icon: Handshake,
+    items: [
+      { label: "Representantes", href: "/vendas/representantes", icon: Users },
+      { label: "Catálogo Digital", href: "/vendas/catalogo", icon: BookOpen },
+      { label: "Pedidos Representante", href: "/vendas/pedidos-representante", icon: ClipboardList },
     ],
   },
   {
@@ -263,6 +277,9 @@ export function isNavItemActive(pathname: string | null, href: string): boolean 
       pathname.startsWith("/fechamento-fiscal/")
     );
   }
+  if (href === "/marketplaces") {
+    return pathname === "/marketplaces";
+  }
   return pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));
 }
 
@@ -314,6 +331,14 @@ export const BREADCRUMB_LABELS: Record<string, string> = {
   custeio: "Custeio Real",
   estoque: "Estoque por Par",
   modelo: "Comparação por Modelo",
+  vendas: "Vendas & Catálogo",
+  representantes: "Representantes",
+  catalogo: "Catálogo Digital",
+  "pedidos-representante": "Pedidos Representante",
+  marketplaces: "Marketplaces",
+  pedidos: "Pedidos",
+  "nota-lote": "NF-e em Lote",
+  devolucoes: "Devoluções",
   novo: "Novo",
   edit: "Editar",
   new: "Novo",
