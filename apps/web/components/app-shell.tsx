@@ -199,6 +199,7 @@ const navGroups: NavGroup[] = [
     label: "Fábrica de Calçado",
     icon: Factory,
     items: [
+      { label: "Dashboard Fábrica", href: "/fabrica/dashboard", icon: LayoutDashboard },
       { label: "Modelos & Ficha", href: "/fabrica/modelos", icon: Layers },
       { label: "BOM por Grade", href: "/fabrica/bom", icon: ClipboardList },
       { label: "PCP (Mapa)", href: "/fabrica/pcp", icon: CalendarDays },
@@ -316,6 +317,9 @@ export const BREADCRUMB_LABELS: Record<string, string> = {
   magalu: "Magalu",
   shein: "Shein",
   "tiktok-shop": "TikTok Shop",
+  "portal-contador": "Portal do Contador",
+  dashboard: "Dashboard",
+  empresas: "Empresas",
   fabrica: "Fábrica de Calçado",
   modelos: "Modelos & Ficha",
   ficha: "Ficha Técnica",

@@ -19,8 +19,10 @@ import {
   validateRepOrderPayload,
   validateSalesRepPayload,
 } from "./fabrica-fase3.service.js";
+import { blockAccountantWriteMiddleware } from "./fabrica-fase4.service.js";
 
 export const vendasFabricaRouter = Router({ mergeParams: true });
+vendasFabricaRouter.use(blockAccountantWriteMiddleware);
 
 function serializeRep(rep) {
   if (!rep) return null;

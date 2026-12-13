@@ -33,8 +33,11 @@ import {
 } from "./fabrica.service.js";
 import { fabricaFase2Router } from "./fabrica-fase2.routes.js";
 import { recalculateOrderCostingSafe } from "./fabrica-fase2.service.js";
+import { fabricaFase4Router } from "./fabrica-fase4.routes.js";
+import { blockAccountantWriteMiddleware } from "./fabrica-fase4.service.js";
 
 export const fabricaRouter = Router({ mergeParams: true });
+fabricaRouter.use(blockAccountantWriteMiddleware);
 
 function serializeModel(model) {
   if (!model) return null;
@@ -2360,3 +2363,4 @@ fabricaRouter.post(
 );
 
 fabricaRouter.use(fabricaFase2Router);
+fabricaRouter.use(fabricaFase4Router);
