@@ -909,6 +909,41 @@ clientesRouter.delete(
       where: { id: request.params.id, companyId: request.company.id },
     });
     if (!existing) throw new AppError("Cliente não encontrado.", "NOT_FOUND", 404);
+
+    const nfeOr = [{ destinatarioId: existing.id }];
+    if (existing.cnpj) nfeOr.push({ destinatarioCnpj: existing.cnpj });
+    if (existing.cpf) nfeOr.push({ destinatarioCpf: existing.cpf });
+
+    const boletoOr = [{ clientId: existing.id }];
+    if (existing.cnpj) boletoOr.push({ clientDocument: existing.cnpj });
+    if (existing.cpf) boletoOr.push({ clientDocument: existing.cpf });
+
+    const [nfeCount, boletoCount] = await Promise.all([
+      prisma.nfeDocument.count({
+        where: {
+          companyId: request.company.id,
+          deletedAt: null,
+          OR: nfeOr,
+        },
+      }),
+      prisma.boleto.count({
+        where: {
+          companyId: request.company.id,
+          OR: boletoOr,
+        },
+      }),
+    ]);
+
+    if (nfeCount > 0 || boletoCount > 0) {
+      throw new AppError(
+        "Cliente possui notas/boletos vinculados e não pode ser excluído. Deseja inativar?",
+        "CLIENT_HAS_LINKED_RECORDS",
+        409,
+        [],
+        { nfeCount, boletoCount },
+      );
+    }
+
     await prisma.client.delete({ where: { id: existing.id } });
     sendSuccess(response, { message: "Cliente removido com sucesso." });
   }),

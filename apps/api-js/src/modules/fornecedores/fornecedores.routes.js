@@ -307,6 +307,22 @@ fornecedoresRouter.delete(
     const companyId = request.company.id;
     const existing = await prisma.fornecedor.findFirst({ where: { id, companyId } });
     if (!existing) throw new AppError("Fornecedor não encontrado.", "NOT_FOUND", 404);
+
+    const openPayablesCount = await prisma.payable.count({
+      where: {
+        companyId,
+        supplierId: existing.id,
+        status: { in: ["OPEN", "OVERDUE", "PARTIAL"] },
+      },
+    });
+    if (openPayablesCount > 0) {
+      throw new AppError(
+        "Fornecedor possui contas a pagar em aberto e não pode ser excluído. Deseja inativar?",
+        "SUPPLIER_HAS_LINKED_RECORDS",
+        409,
+      );
+    }
+
     await prisma.fornecedor.delete({ where: { id: existing.id } });
     sendSuccess(response, { message: "Fornecedor removido com sucesso." });
   }),

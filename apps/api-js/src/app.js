@@ -36,6 +36,13 @@ import { accountantMonthlyClosingRouter } from "./modules/accountant/accountant-
 import { fiscalBookPreparationRouter } from "./modules/accountant/fiscal-book-preparation.routes.js";
 import { fiscalExportRouter } from "./modules/accountant/fiscal-export.routes.js";
 import { companyDocumentRequestsRouter } from "./modules/accountant/company-document-requests.routes.js";
+import { companyAccountantLinksRouter } from "./modules/accountant/company-accountant-links.routes.js";
+import {
+  accountantCompanyPortalRouter,
+  accountantPortalRouter,
+  accountantPublicRouter,
+} from "./modules/accountant/accountant-portal.routes.js";
+import { mdfeRouter } from "./modules/mdfe/mdfe.routes.js";
 import { transportadorasRouter } from "./modules/transportadoras/transportadoras.routes.js";
 import { nfeValidationRouter } from "./modules/nfe-validation/nfe-validation.routes.js";
 import { fornecedoresRouter } from "./modules/fornecedores/fornecedores.routes.js";
@@ -43,6 +50,18 @@ import { nfeRouter } from "./modules/nfe/nfe.routes.js";
 import { cteEntryRouter, nfeEntryRouter } from "./modules/nfe-entry/nfe-entry.routes.js";
 import { subscriptionRouter, internalSubscriptionRouter } from "./modules/subscription/subscription.routes.js";
 import { marketingRouter } from "./modules/marketing/marketing.routes.js";
+import { fiscalAiCompanyRouter, fiscalAuditorRouter } from "./routes/fiscal-auditor.routes.js";
+import { boletosRouter, boletoWebhookRouter, receivablesRouter } from "./modules/boletos/boleto.routes.js";
+import { financeRouter, payablesRouter } from "./modules/finance/finance.routes.js";
+import { nfseRouter } from "./modules/nfse/nfse.routes.js";
+import { operationsRouter } from "./modules/operations/operations.routes.js";
+import { marketplacesRouter } from "./modules/marketplaces/marketplaces.routes.js";
+import { pdvRouter } from "./modules/pdv/pdv.routes.js";
+import { usersRouter } from "./modules/users/users.routes.js";
+import { fabricaRouter } from "./modules/fabrica/fabrica.routes.js";
+import { vendasFabricaRouter } from "./modules/fabrica/vendas-fabrica.routes.js";
+import { contadorFabricaRouter } from "./modules/fabrica/contador-fabrica.routes.js";
+import { blockAccountantWriteMiddleware } from "./modules/fabrica/fabrica-fase4.service.js";
 
 export const app = express();
 const allowedOrigins = env.CORS_ORIGIN.split(",").map((origin) => origin.trim());
@@ -59,16 +78,26 @@ app.use(pinoHttp({ logger, genReqId: (request) => request.id, customProps: (requ
 app.use(helmet());
 app.use(compression());
 app.use(cors({ origin(origin, callback) { if (isAllowedOrigin(origin)) return callback(null, true); return callback(new Error("Origin not allowed by CORS.")); }, credentials: true }));
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({
+  limit: "32kb",
+  verify: (request, _response, buffer) => {
+    request.rawBody = buffer.toString("utf8");
+  },
+}));
 app.use(express.urlencoded({ extended: true, limit: "32kb" }));
 app.use("/api/health", healthRouter);
+app.use("/api/webhooks/boleto", boletoWebhookRouter);
 app.use("/api/public/marketing", marketingRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/preferences", preferencesRouter);
 app.use("/api/empresas", empresasRouter);
+app.use("/api/companies/:companyId/contador-fabrica", requireAuth, contadorFabricaRouter);
 app.use("/api/companies", companiesRouter);
 const companyApiRouter = express.Router({ mergeParams: true });
 companyApiRouter.use(requireAuth);
+companyApiRouter.use("/:companyId/fabrica", blockAccountantWriteMiddleware);
+companyApiRouter.use("/:companyId/vendas", blockAccountantWriteMiddleware);
+companyApiRouter.use("/:companyId/marketplaces", blockAccountantWriteMiddleware);
 companyApiRouter.use("/:companyId", requireCompanyAccess);
 companyApiRouter.use("/:companyId/dashboard", dashboardRouter);
 companyApiRouter.use("/:companyId/documents", documentsRouter);
@@ -94,13 +123,32 @@ companyApiRouter.use("/:companyId/nfe-validation", nfeValidationRouter);
 companyApiRouter.use("/:companyId/nfe", nfeRouter);
 companyApiRouter.use("/:companyId/nfe-entry", nfeEntryRouter);
 companyApiRouter.use("/:companyId/cte-entry", cteEntryRouter);
+companyApiRouter.use("/:companyId/cte-entries", cteEntryRouter);
+companyApiRouter.use("/:companyId/mdfe", mdfeRouter);
+companyApiRouter.use("/:companyId/boletos", boletosRouter);
+companyApiRouter.use("/:companyId/receivables", receivablesRouter);
+companyApiRouter.use("/:companyId/finance", financeRouter);
+companyApiRouter.use("/:companyId/payables", payablesRouter);
+companyApiRouter.use("/:companyId/nfse", nfseRouter);
+companyApiRouter.use("/:companyId/operations", operationsRouter);
+companyApiRouter.use("/:companyId/marketplaces", marketplacesRouter);
+companyApiRouter.use("/:companyId/pdv", pdvRouter);
+companyApiRouter.use("/:companyId/fabrica", fabricaRouter);
+companyApiRouter.use("/:companyId/vendas", vendasFabricaRouter);
+companyApiRouter.use("/:companyId/users", usersRouter);
+companyApiRouter.use("/:companyId/fiscal-ai", fiscalAiCompanyRouter);
+companyApiRouter.use("/:companyId/accountant-links", companyAccountantLinksRouter);
 companyApiRouter.use("/:companyId", companyDocumentRequestsRouter);
 app.use("/api/subscription", requireAuth, requireSubscriptionCompanyContext, subscriptionRouter);
 app.use("/api/internal/subscriptions", requireAuth, internalSubscriptionRouter);
+app.use("/api/internal/fiscal-auditor", requireAuth, fiscalAuditorRouter);
+app.use("/api/accountant", accountantPublicRouter);
+app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, accountantCompanyPortalRouter);
 app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, accountantDocumentsRouter);
 app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, accountantMonthlyClosingRouter);
 app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, fiscalBookPreparationRouter);
 app.use("/api/accountant/companies/:companyId", requireAuth, requireAccountantCompanyAccess, fiscalExportRouter);
+app.use("/api/accountant", requireAuth, accountantPortalRouter);
 app.use("/api/accountant", requireAuth, accountantRouter);
 app.use("/api/cfops", requireAuth, cfopsRouter);
 app.use(notFoundMiddleware);

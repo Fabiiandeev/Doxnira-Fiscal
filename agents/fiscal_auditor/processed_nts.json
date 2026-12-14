@@ -1,0 +1,204 @@
+{
+  "entries": {
+    "371b9ef9739e277d05baa5ddabb94cf258a6ec6c5642fec4fce2d300002115c4": {
+      "portal": "MDFE",
+      "titulo": "nt/img/favicon.ico\" type=\"image/x-icon\" />",
+      "detected_at": "2026-12-05T11:10:13.995948+00:00"
+    },
+    "eefb61fd0a05a0a7663677e40906e2e1d9afbb9cb209fa6aa1cbc063b22921cf": {
+      "portal": "MDFE",
+      "titulo": "nt/font-awesome/css/font-awesome.min.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.995984+00:00"
+    },
+    "2985bbdf317430d4fb0c969ba9860f9a2db0c3a3fddaf85e4b3d252f3924bc40": {
+      "portal": "MDFE",
+      "titulo": "nt/css/bootstrap-matriz.min.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.995997+00:00"
+    },
+    "3e44105b768c89058ae03911b7caf1b8c7dbf171a35adc43441af5da9c3e506d": {
+      "portal": "MDFE",
+      "titulo": "nt/css/bootstrap-override.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.996007+00:00"
+    },
+    "a20849005ce4de24ef45153a1a71c2fb4f6a35cb72482994fc64e07380dfad52": {
+      "portal": "MDFE",
+      "titulo": "nt/css/MDFE.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.996017+00:00"
+    },
+    "b5ebafb9809af5ad8e6042bdf99abf898fa59f12b8fad8f28bcd495f59bb9075": {
+      "portal": "MDFE",
+      "titulo": "nt/css/print.css\" media=\"print\" />",
+      "detected_at": "2026-12-05T11:10:13.996026+00:00"
+    },
+    "68eb961a2dd59f8c849f15929cfc0b8e90ee3195b08ccce2d6009aef75f0ce57": {
+      "portal": "MDFE",
+      "titulo": "nt/css/owl.carousel.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.996039+00:00"
+    },
+    "318669275d41638ecccc1176032796afd1b448b71c521d2590e631caec56cbfe": {
+      "portal": "MDFE",
+      "titulo": "nt/css/contraste.css\" title=\"contraste\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.996049+00:00"
+    },
+    "1637b16a0f29906e3ee501e6e9c6fe76a1f4cb58aca0a7abfe746e84941e04ae": {
+      "portal": "MDFE",
+      "titulo": "nt.createElement('iframe');//se o iframe não existe, cria",
+      "detected_at": "2026-12-05T11:10:13.996059+00:00"
+    },
+    "9aaf954406f3a945b4522d68b167fcfbb8bc0b12aa2585239a27b00d41d1a0ae": {
+      "portal": "MDFE",
+      "titulo": "NT012025_1.04.zip');\">Schemas NT 2025.001 v 1.04",
+      "detected_at": "2026-12-05T11:10:13.996067+00:00"
+    },
+    "a97128009b9e2b5830e16b79c31b539d5d1cc10fdf2ae1eb864ff951b17c5eb8": {
+      "portal": "MDFE",
+      "titulo": "NT 2025.001",
+      "detected_at": "2026-12-05T11:10:13.996076+00:00"
+    },
+    "146ae88c0da4af52e2bba9d8e63fad0284c015039087173061aeac458eaacbdd": {
+      "portal": "MDFE",
+      "titulo": "nt-size: 15.3664px;\">[1.01 - Correção eventos tipos basicos]",
+      "detected_at": "2026-12-05T11:10:13.996086+00:00"
+    },
+    "fc51740189c8440c7df1562906a9b2db62ecb4dfe47a2df616950a91a23e8a62": {
+      "portal": "MDFE",
+      "titulo": "nt-size: 15.3664px;\">[1.02 - Ajuste no QRCode para aceitar CNPJ Alfa]",
+      "detected_at": "2026-12-05T11:10:13.996094+00:00"
+    },
+    "df25a0653a545f0baaecf33d7fbbe7f9849848dd5a5cf219724565750d539fb7": {
+      "portal": "MDFE",
+      "titulo": "nt-size: 15.3664px;\">[1.03 - Inclusão do tipo de componente 4 para eventos de pagamento e confirmação d",
+      "detected_at": "2026-12-05T11:10:13.996102+00:00"
+    },
+    "18715e4558c98a0bc4a9d3cb9cdc3cecc83a8a0875c31f24e74dce4984ab3896": {
+      "portal": "MDFE",
+      "titulo": "nt-size: 15.3664px;\">[1.04 - Inclusão do procEmi valor 4 para o PAA]",
+      "detected_at": "2026-12-05T11:10:13.996111+00:00"
+    },
+    "15d25253f754a45811685c588faeb7e2b18349bd6f85275a5227a5fe30a725e2": {
+      "portal": "CTE",
+      "titulo": "nt/img/favicon.ico\" type=\"image/x-icon\" />",
+      "detected_at": "2026-12-05T11:10:13.998117+00:00"
+    },
+    "c7121c7c186c50da709c9155ad98b558abb06344b62486279fa35f46414bcc1c": {
+      "portal": "CTE",
+      "titulo": "nt/font-awesome/css/font-awesome.min.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.998136+00:00"
+    },
+    "d1e40f470a54851e6a3741185a17e571052f5a5e53ce68b524df7a1746ab5dd8": {
+      "portal": "CTE",
+      "titulo": "nt/css/bootstrap-matriz.min.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.998146+00:00"
+    },
+    "16b922e55fe2e48b32b3e8a95b9a9918893934a46dbacffa44918a131ab1bb01": {
+      "portal": "CTE",
+      "titulo": "nt/css/bootstrap-override.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.998154+00:00"
+    },
+    "4d11cc85beb876ec82c0b58ef1c427138e71fd6b77cbf529d0400992eea4c30e": {
+      "portal": "CTE",
+      "titulo": "nt/css/CTE.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.998163+00:00"
+    },
+    "e1b30283936af98d2c8431633af322744daa454a127fa710eb73aa5d23603655": {
+      "portal": "CTE",
+      "titulo": "nt/css/print.css\" media=\"print\" />",
+      "detected_at": "2026-12-05T11:10:13.998171+00:00"
+    },
+    "62d026d049e72ac5080638a5b5e8dd97fa7c1039ff8b091d7fca903873f1745d": {
+      "portal": "CTE",
+      "titulo": "nt/css/owl.carousel.css\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.998179+00:00"
+    },
+    "56917a0555b42223f2459ef142378e9b771adbbcef8ae0389f0f1ecf773ec4de": {
+      "portal": "CTE",
+      "titulo": "nt/css/contraste.css\" title=\"contraste\" media=\"all\" />",
+      "detected_at": "2026-12-05T11:10:13.998188+00:00"
+    },
+    "885b823c531c9c3fc94b765d697b1b27432a48cbb28b3efd9cfd47af2fafe0d8": {
+      "portal": "CTE",
+      "titulo": "nt.createElement('iframe');//se o iframe não existe, cria",
+      "detected_at": "2026-12-05T11:10:13.998197+00:00"
+    },
+    "897c850181fb1e74d403d1327a48529eea183e27b735fc15670f002105b7d2a0": {
+      "portal": "CTE",
+      "titulo": "NT2026.005 RTC SN_1.01.zip');\">Schemas NT 2026.005 SN 1.01",
+      "detected_at": "2026-12-05T11:10:13.998205+00:00"
+    },
+    "f1ed1a785016bd51ca3abf145e7bb06ae9b81ab233dacedc5e2039eb95affbab": {
+      "portal": "CTE",
+      "titulo": "NT 2026.005 Simples Nacional",
+      "detected_at": "2026-12-05T11:10:13.998219+00:00"
+    },
+    "361a6781e8dd283d86431c4fd875f7b0190b0afe6bb09bbf2690f2abd6f453d6": {
+      "portal": "CTE",
+      "titulo": "nt-size: 15.3664px; background-color: rgb(255, 255, 0);\">[1.01 - Acompanha a NT]",
+      "detected_at": "2026-12-05T11:10:13.998228+00:00"
+    },
+    "6592e3082dcb5d5b8ebb665a4306dd2e1a0cd460ed45fbcca1ad15e24b297317": {
+      "portal": "CTE",
+      "titulo": "NT2026.004 RTC_1.02.zip');\">Schemas NT 2026.004 RTC v1.02",
+      "detected_at": "2026-12-05T11:10:13.998237+00:00"
+    },
+    "d35a010799880b754e7e349815fcd8e4d7fc0af13d26b30dc4d061ce9cd988a8": {
+      "portal": "CTE",
+      "titulo": "NT 2026.004 RTC",
+      "detected_at": "2026-12-05T11:10:13.998245+00:00"
+    },
+    "b2dd6ae615b8f2e69c152e00c9b56841d2e484d972440ebcf24a04cba2543126": {
+      "portal": "CTE",
+      "titulo": "NT 1.01]",
+      "detected_at": "2026-12-05T11:10:13.998252+00:00"
+    },
+    "57c6153c8bc44381fdb12628fe9bc507ab2f9ccc593af9c48e877d9bf11438ba": {
+      "portal": "SPED_RFB",
+      "titulo": "nt-Type\" content=\"text/html; charset=utf-8\" />",
+      "detected_at": "2026-12-05T11:10:14.125127+00:00"
+    },
+    "271b2daaacc32ad394606940e3cab7ea779eb2945ad3043b5ddc08046b23ee34": {
+      "portal": "SPED_RFB",
+      "titulo": "nt.createElement('script');",
+      "detected_at": "2026-12-05T11:10:14.125158+00:00"
+    },
+    "34dfebf11900d30b98fb8ea21e6f4a98614e58df1cb3bbfe6f17e3bcc5193179": {
+      "portal": "SPED_RFB",
+      "titulo": "nt.location.protocol + '//connect.facebook.net/pt_BR/all.js#xfbml=1';",
+      "detected_at": "2026-12-05T11:10:14.125172+00:00"
+    },
+    "6cb2b0165746896ff772de761e8946a57a1079a4e1e48ea5efca3b3ee502c8dd": {
+      "portal": "SPED_RFB",
+      "titulo": "nt.getElementsByTagName('head')[0];",
+      "detected_at": "2026-12-05T11:10:14.125184+00:00"
+    },
+    "5a22eebf4999b7d878a9a6e79573a091bce14530283861f3d801508dcd12854f": {
+      "portal": "SPED_RFB",
+      "titulo": "nt-awesome/6.7.1/css/all.min.css\" integrity=\"sha512-5Hs3dF2AEPkpNAR7UiOHba+lRSJNeM2ECkwxUIxC1Q/FLycGTbN",
+      "detected_at": "2026-12-05T11:10:14.125196+00:00"
+    },
+    "8544ffb40d372557036f0adc18658b3a3ab65427fc643c135048cbe333bdfa14": {
+      "portal": "SPED_RFB",
+      "titulo": "nt-extra\">",
+      "detected_at": "2026-12-05T11:10:14.125206+00:00"
+    },
+    "062e1b6740ece343a92d1c2958fef75c8e0ceaf88c0c3a992efbb97d82c7adcc": {
+      "portal": "SPED_RFB",
+      "titulo": "nt-title\">",
+      "detected_at": "2026-12-05T11:10:14.125217+00:00"
+    },
+    "7a95747c19c8d4ff0ad215fe4362ea3dd81d5f657cfdce3c867c30a461f55474": {
+      "portal": "SPED_RFB",
+      "titulo": "nt-body\">",
+      "detected_at": "2026-12-05T11:10:14.125228+00:00"
+    },
+    "f327c8c45ddeef4cdcdaa68e339049fe366e8b617457512cb2830be452a96abd": {
+      "portal": "SPED_RFB",
+      "titulo": "nt-core\">",
+      "detected_at": "2026-12-05T11:10:14.125238+00:00"
+    },
+    "c14718acad8659ea462019181d62a6cf94d0e8ec48f5cf7b0818d013db210d6e": {
+      "portal": "SPED_RFB",
+      "titulo": "nt.preventDefault()\" title=\"Copiar para área de transferência\" href=\"https://www.gov.br/receitafederal/",
+      "detected_at": "2026-12-05T11:10:14.125260+00:00"
+    }
+  }
+}

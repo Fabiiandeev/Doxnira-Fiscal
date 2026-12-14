@@ -42,9 +42,9 @@ const RISK_COLORS: Record<RiskLevel, string> = {
 
 const RISK_LABELS: Record<RiskLevel, string> = {
   LOW: "Baixo",
-  MEDIUM: "Medio",
+  MEDIUM: "Médio",
   HIGH: "Alto",
-  CRITICAL: "Critico",
+  CRITICAL: "Crítico",
 };
 
 const RISK_RING_COLORS: Record<RiskLevel, string> = {
@@ -105,7 +105,7 @@ export function FiscalScoreView() {
         <div>
           <h1 className="text-2xl font-extrabold">Score Fiscal</h1>
           <p className="text-sm text-subtle">
-            Saude fiscal da empresa
+            Saúde fiscal da empresa
             {scoreData.closingPeriod ? ` - ${scoreData.closingPeriod}` : ""}
           </p>
         </div>
@@ -126,7 +126,7 @@ export function FiscalScoreView() {
           <AlertTriangle className="h-12 w-12 mx-auto mb-3 text-yellow-500" />
           <h2 className="text-xl font-bold text-ink mb-2">Sem dados suficientes</h2>
           <p className="text-sm text-subtle max-w-md mx-auto mb-4">
-            O Score Fiscal e calculado com base nos dados da empresa. Configure sua empresa, importe documentos e cadastre informacoes para gerar o diagnostico.
+            O Score Fiscal é calculado com base nos dados da empresa. Configure sua empresa, importe documentos e cadastre informações para gerar o diagnóstico.
           </p>
           <div className="flex flex-wrap gap-2 justify-center">
             <Button variant="lime" onClick={() => window.location.href = "/companies"}>Configurar empresa</Button>
@@ -172,14 +172,14 @@ export function FiscalScoreView() {
             <div className="flex items-center gap-3">
               <Clock className="h-8 w-8 text-blue-500" />
               <div>
-                <p className="text-xs text-subtle">Periodo</p>
-                <p className="text-2xl font-extrabold">{scoreData.closingPeriod || "Indisponivel"}</p>
+                <p className="text-xs text-subtle">Período</p>
+                <p className="text-2xl font-extrabold">{scoreData.closingPeriod || "Indisponível"}</p>
               </div>
             </div>
             <div className="flex items-center gap-3">
               <CheckCircle2 className="h-8 w-8 text-emerald-500" />
               <div>
-                <p className="text-xs text-subtle">Correcoes aplicadas</p>
+                <p className="text-xs text-subtle">Fatores conformes</p>
                 <p className="text-2xl font-extrabold">{factors.filter(f => f.status === "OK").length}/{factors.length}</p>
               </div>
             </div>
@@ -187,11 +187,11 @@ export function FiscalScoreView() {
         </Card>
 
         <Card className="p-6">
-          <h3 className="text-sm font-bold text-subtle uppercase mb-3">Evolucao</h3>
+          <h3 className="text-sm font-bold text-subtle uppercase mb-3">Evolução</h3>
           {scoreData.evolution.length === 0 ? (
             <div className="py-8 text-center text-subtle">
               <TrendingUp className="h-8 w-8 mx-auto mb-2" />
-              <p className="text-sm">Sem historico de evolucao</p>
+              <p className="text-sm">Sem histórico de evolução</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -226,7 +226,7 @@ export function FiscalScoreView() {
       <Tabs defaultValue="factors">
         <TabsList>
           <TabsTrigger value="factors">Fatores do Score</TabsTrigger>
-          <TabsTrigger value="details">Detalhes & Acoes</TabsTrigger>
+          <TabsTrigger value="details">Detalhes & Ações</TabsTrigger>
         </TabsList>
 
         <TabsContent value="factors">
@@ -280,7 +280,7 @@ export function FiscalScoreView() {
                             <Button variant="outline" size="sm"><RefreshCw className="h-3 w-3" /> Revisar</Button>
                           )}
                           {factor.status === "OK" && (
-                            <Button variant="ghost" size="sm"><CheckCircle2 className="h-3 w-3 text-emerald-500" /> Concluido</Button>
+                            <Button variant="ghost" size="sm"><CheckCircle2 className="h-3 w-3 text-emerald-500" /> Concluído</Button>
                           )}
                         </div>
                       </div>
@@ -332,10 +332,10 @@ export function FiscalScoreView() {
 
             <Card className="p-5">
               <h3 className="font-bold text-red-600 mb-3 flex items-center gap-2">
-                <XCircle className="h-5 w-5" /> Pendencias criticas
+                <XCircle className="h-5 w-5" /> Pendências críticas
               </h3>
               {scoreData.criticalPendencies.length === 0 ? (
-                <p className="text-sm text-subtle">Nenhuma pendencia critica</p>
+                <p className="text-sm text-subtle">Nenhuma pendência crítica</p>
               ) : (
                 <ul className="space-y-2 text-sm">
                   {scoreData.criticalPendencies.map(p => (
@@ -350,10 +350,10 @@ export function FiscalScoreView() {
 
             <Card className="p-5">
               <h3 className="font-bold text-blue-600 mb-3 flex items-center gap-2">
-                <TrendingUp className="h-5 w-5" /> Acoes recomendadas
+                <TrendingUp className="h-5 w-5" /> Ações recomendadas
               </h3>
               {scoreData.recommendedActions.length === 0 ? (
-                <p className="text-sm text-subtle">Nenhuma acao recomendada</p>
+                <p className="text-sm text-subtle">Nenhuma ação recomendada</p>
               ) : (
                 <ul className="space-y-2 text-sm">
                   {scoreData.recommendedActions.map(a => (
@@ -369,7 +369,7 @@ export function FiscalScoreView() {
 
           <div className="flex gap-2 justify-end mt-4">
             <Button variant="outline"><Send className="h-4 w-4" /> Enviar ao contador</Button>
-            {hasData && <Button variant="lime"><FileText className="h-4 w-4" /> Gerar relatorio</Button>}
+            {hasData && <Button variant="lime"><FileText className="h-4 w-4" /> Gerar relatório</Button>}
           </div>
         </TabsContent>
       </Tabs>

@@ -37,12 +37,38 @@ export function updateFiscalBookIssue(input: AccountantRequest & {preparationId:
 
 export type FiscalBookPreparationSummary = { id: string; periodYear: number; periodMonth: number; status: string; documentsCount: number; itemsCount: number; issuesCount: number; blockingIssuesCount: number };
 export type FiscalExport = { id: string; preparationId: string; closingId: string; type: "SPED_FISCAL" | "SINTEGRA"; periodYear: number; periodMonth: number; status: string; layoutVersion: string; contentHash: string; fileName: string; sizeBytes: number; generatedAt: string; generatedByUserId: string | null; snapshot?: Record<string, unknown>; error?: Record<string, unknown> | null };
-export function validateFiscalExport(input: AccountantRequest & { preparationId: string }) { return apiFetch<{ valid: boolean; preparationId: string; closingId: string; status: string; layoutVersions: Record<string, string> }>(`/accountant/companies/${input.companyId}/fiscal-exports/validate`, { method: "POST", headers: headers(input), body: JSON.stringify({ preparationId: input.preparationId }) }); }
+export type SpedValidationIssue = {
+  code?: string;
+  register?: string;
+  line?: number;
+  field?: string;
+  message?: string;
+  description?: string;
+  severity?: string;
+};
+export type SpedValidationSummary = {
+  valid: boolean;
+  lineCount: number;
+  errors: Array<SpedValidationIssue | string>;
+  warnings: Array<SpedValidationIssue | string>;
+};
+export type FiscalExportValidationResponse = {
+  valid: boolean;
+  preparationId: string;
+  closingId: string;
+  status: string;
+  layoutVersions: Record<string, string>;
+  spedValidation?: SpedValidationSummary;
+};
+export function validateFiscalExport(input: AccountantRequest & { preparationId: string }) { return apiFetch<FiscalExportValidationResponse>(`/accountant/companies/${input.companyId}/fiscal-exports/validate`, { method: "POST", headers: headers(input), body: JSON.stringify({ preparationId: input.preparationId }) }); }
 export function createFiscalExport(input: AccountantRequest & { preparationId: string; type: FiscalExport["type"] }) { return apiFetch<FiscalExport>(`/accountant/companies/${input.companyId}/fiscal-exports`, { method: "POST", headers: headers(input), body: JSON.stringify({ preparationId: input.preparationId, type: input.type }) }); }
 export function listFiscalExports(input: AccountantRequest & { preparationId?: string }) { const params = new URLSearchParams(); if (input.preparationId) params.set("preparationId", input.preparationId); return apiFetch<{ data: FiscalExport[]; pagination: { page: number; total: number; totalPages: number } }>(`/accountant/companies/${input.companyId}/fiscal-exports?${params}`, { headers: headers(input) }); }
 export async function downloadFiscalExport(input: AccountantRequest & { exportId: string; fileName: string }) {
   const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3333/api"}/accountant/companies/${input.companyId}/fiscal-exports/${input.exportId}/download`, { headers: { authorization: `Bearer ${getToken()}`, "x-accountant-office-id": input.officeId } });
-  if (!response.ok) throw new Error("Falha ao baixar exportação fiscal.");
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.message || payload.error || "Falha ao baixar exportação fiscal.");
+  }
   const url = URL.createObjectURL(await response.blob()); const anchor = document.createElement("a"); anchor.href = url; anchor.download = input.fileName; anchor.click(); URL.revokeObjectURL(url);
 }
 
@@ -163,3 +189,131 @@ export function listAccountantRequests(input: AccountantRequest & { filters?: Re
 export function listCompanyDocumentRequests(companyId: string) { return apiFetch<Array<Record<string, unknown>>>(`/companies/${companyId}/document-requests`); }
 export function acceptCompanyDocumentRequest(companyId: string, requestId: string) { return apiFetch(`/companies/${companyId}/document-requests/${requestId}/accept`, { method: "POST" }); }
 export function respondCompanyDocumentRequest(companyId: string, requestId: string, message: string) { return apiFetch(`/companies/${companyId}/document-requests/${requestId}/respond`, { method: "POST", body: JSON.stringify({ message }) }); }
+
+export interface SpedAdjustmentItem {
+  id: string;
+  periodYear: number;
+  periodMonth: number;
+  register: "E111" | "C197" | "D197" | "M110" | "M220" | "M510" | "M620";
+  code: string;
+  uf: string;
+  description: string;
+  amount: number;
+  indAj?: string | null;
+}
+
+export interface SpedRetOperationItem {
+  id: string;
+  periodYear: number;
+  periodMonth: number;
+  indOper: string;
+  unidImob: string;
+  identEmp: string;
+  retRate: number;
+  vlTotRec: number;
+  vlBcPis: number;
+  vlBcCofins: number;
+  subApuracaoUf?: string | null;
+}
+
+export function listSpedAdjustments(params: { companyId: string; officeId: string; periodYear?: number; periodMonth?: number }) {
+  const qs = new URLSearchParams();
+  if (params.periodYear) qs.set("periodYear", String(params.periodYear));
+  if (params.periodMonth) qs.set("periodMonth", String(params.periodMonth));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<{ data: SpedAdjustmentItem[] }>(
+    `/accountant/companies/${params.companyId}/fiscal-exports/adjustments${suffix}`,
+    { headers: { "x-accountant-office-id": params.officeId } },
+  );
+}
+
+export function createSpedAdjustment(params: {
+  companyId: string;
+  officeId: string;
+  periodYear: number;
+  periodMonth: number;
+  register: SpedAdjustmentItem["register"];
+  code: string;
+  uf: string;
+  description: string;
+  amount: number;
+  indAj?: "0" | "1";
+}) {
+  const { companyId, officeId, ...body } = params;
+  return apiFetch<SpedAdjustmentItem>(
+    `/accountant/companies/${companyId}/fiscal-exports/adjustments`,
+    {
+      method: "POST",
+      headers: { "x-accountant-office-id": officeId },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export function deleteSpedAdjustment(params: { companyId: string; officeId: string; adjustmentId: string }) {
+  return apiFetch<{ deleted: boolean }>(
+    `/accountant/companies/${params.companyId}/fiscal-exports/adjustments/${params.adjustmentId}`,
+    {
+      method: "DELETE",
+      headers: { "x-accountant-office-id": params.officeId },
+    },
+  );
+}
+
+export function listSpedRetOperations(params: { companyId: string; officeId: string; periodYear?: number; periodMonth?: number }) {
+  const qs = new URLSearchParams();
+  if (params.periodYear) qs.set("periodYear", String(params.periodYear));
+  if (params.periodMonth) qs.set("periodMonth", String(params.periodMonth));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<{ data: SpedRetOperationItem[] }>(
+    `/accountant/companies/${params.companyId}/fiscal-exports/ret-operations${suffix}`,
+    { headers: { "x-accountant-office-id": params.officeId } },
+  );
+}
+
+export function createSpedRetOperation(params: {
+  companyId: string;
+  officeId: string;
+  periodYear: number;
+  periodMonth: number;
+  indOper: string;
+  unidImob: string;
+  identEmp: string;
+  retRate: number;
+  vlTotRec: number;
+  vlBcPis?: number;
+  vlBcCofins?: number;
+  subApuracaoUf?: string;
+}) {
+  const { companyId, officeId, ...body } = params;
+  return apiFetch<SpedRetOperationItem>(
+    `/accountant/companies/${companyId}/fiscal-exports/ret-operations`,
+    {
+      method: "POST",
+      headers: { "x-accountant-office-id": officeId },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export function deleteSpedRetOperation(params: { companyId: string; officeId: string; operationId: string }) {
+  return apiFetch<{ deleted: boolean }>(
+    `/accountant/companies/${params.companyId}/fiscal-exports/ret-operations/${params.operationId}`,
+    {
+      method: "DELETE",
+      headers: { "x-accountant-office-id": params.officeId },
+    },
+  );
+}
+
+export function autoFixAndRegenerateSped(params: { companyId: string; officeId: string; preparationId: string }) {
+  return apiFetch<{
+    export: FiscalExport;
+    fixesApplied: Array<{ code: string; description: string }>;
+    validation: SpedValidationSummary;
+  }>(`/accountant/companies/${params.companyId}/fiscal-exports/auto-fix`, {
+    method: "POST",
+    headers: { "x-accountant-office-id": params.officeId },
+    body: JSON.stringify({ preparationId: params.preparationId }),
+  });
+}

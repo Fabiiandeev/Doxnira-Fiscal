@@ -2,13 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Boxes,
   Calculator,
   Download,
-  Edit,
-  Eye,
   FileText,
   Loader2,
   Package,
@@ -18,7 +17,6 @@ import {
   ShieldCheck,
   ShoppingCart,
   Sparkles,
-  Trash2,
   Upload,
   Zap,
 } from "lucide-react";
@@ -30,9 +28,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { TabelaAcoes } from "@/components/ui/tabela-acoes";
 import {
   autoFixProduct,
+  createProduct,
   deleteProduct,
+  getNextCode,
   listProducts,
   validateProduct,
 } from "@/lib/services/product-service";
@@ -84,6 +85,7 @@ function marketplaceLabel(product: Product) {
 }
 
 export function ProductsView() {
+  const router = useRouter();
   const { confirm } = useConfirmDialog();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -205,6 +207,77 @@ export function ProductsView() {
     }
   }
 
+  async function handleDuplicate(product: Product) {
+    setActionId(product.id);
+    try {
+      const nextCode = await getNextCode().catch(() => `${product.code}-COPY`);
+      const duplicated = await createProduct({
+        name: `${product.name} (Cópia)`,
+        code: nextCode,
+        barcode: null,
+        brand: product.brand,
+        unit: product.unit || "UN",
+        ncm: product.ncm,
+        cest: product.cest,
+        origemMercadoria: product.origemMercadoria ?? 0,
+        grupoTributario: product.grupoTributario,
+        cstCsosnPadrao: product.cstCsosnPadrao,
+        cfopPreferencial: product.cfopPreferencial,
+        icmsPadrao: product.icmsPadrao,
+        pisPadrao: product.pisPadrao,
+        cofinsPadrao: product.cofinsPadrao,
+        ipiPadrao: product.ipiPadrao,
+        price: product.price,
+        costPrice: product.costPrice,
+        stock: 0,
+        stockMin: product.stockMin,
+        stockMax: product.stockMax,
+        active: true,
+      });
+      notify({
+        title: "Produto duplicado",
+        description: `Novo SKU ${duplicated.code} criado com sucesso.`,
+        tone: "success",
+      });
+      await fetchProducts(search.trim() || undefined);
+    } catch (error) {
+      notify({
+        title: "Erro ao duplicar produto",
+        description: error instanceof Error ? error.message : undefined,
+        tone: "error",
+      });
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  function handleExportCsv() {
+    if (filteredProducts.length === 0) {
+      notify({ title: "Nenhum produto para exportar", tone: "info" });
+      return;
+    }
+    const headers = ["SKU", "Nome", "Categoria", "NCM", "Estoque", "Preço", "Status"];
+    const rows = filteredProducts.map((p) => [
+      p.code || "",
+      p.name || "",
+      productCategory(p),
+      p.ncm || "",
+      String(p.stock ?? 0),
+      String(p.price ?? 0),
+      p.active ? "Ativo" : "Inativo",
+    ]);
+    const csv = [headers, ...rows]
+      .map((row) => row.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(";"))
+      .join("\n");
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "produtos.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+    notify({ title: "Exportação gerada", description: `${filteredProducts.length} produto(s) exportado(s).`, tone: "success" });
+  }
+
   async function handleDelete(product: Product) {
     const confirmed = await confirm({
       title: "Inativar produto",
@@ -225,7 +298,7 @@ export function ProductsView() {
     }
   }
 
-  const selectClass = "h-10 rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink outline-none";
+  const selectClass = "h-10 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink outline-none";
 
   if (loading && products.length === 0) {
     return (
@@ -251,7 +324,7 @@ export function ProductsView() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 max-w-full space-y-5">
       <PageHeader
         eyebrow="Cadastros"
         title="Produtos"
@@ -262,14 +335,11 @@ export function ProductsView() {
             <Button variant="outline" onClick={() => fetchProducts(search.trim() || undefined)}>
               <RefreshCw className="h-4 w-4" /> Atualizar
             </Button>
-            <Button variant="outline" onClick={() => notify({ title: "Importação XML em preparação", description: "Use o XML Fiscal para importar documentos e vincular produtos." })}>
+            <Button variant="outline" onClick={() => router.push("/xml-center")}>
               <Upload className="h-4 w-4" /> Importar XML
             </Button>
-            <Button variant="outline" onClick={() => notify({ title: "Importação de planilha em preparação", description: "O cadastro manual e XML fiscal já estão disponíveis." })}>
-              <Upload className="h-4 w-4" /> Importar planilha
-            </Button>
-            <Button variant="outline" onClick={() => notify({ title: "Exportação em preparação", description: "A exportação será conectada aos relatórios comerciais." })}>
-              <Download className="h-4 w-4" /> Exportar
+            <Button variant="outline" onClick={handleExportCsv}>
+              <Download className="h-4 w-4" /> Exportar CSV
             </Button>
             <Button asChild variant="lime">
               <Link href="/products/new"><Plus className="h-4 w-4" /> Novo produto</Link>
@@ -296,8 +366,8 @@ export function ProductsView() {
       </div>
 
       <Card className="p-4">
-        <div className="grid gap-3 xl:grid-cols-[minmax(260px,1fr)_repeat(8,auto)]">
-          <div className="relative">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[minmax(260px,1fr)_repeat(8,auto)]">
+          <div className="relative min-w-0 sm:col-span-2 lg:col-span-4 xl:col-span-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
             <Input
               value={search}
@@ -361,9 +431,7 @@ export function ProductsView() {
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <Button asChild variant="lime"><Link href="/products/new">Novo produto</Link></Button>
-            <Button variant="outline" onClick={() => notify({ title: "Importação XML em preparação" })}>Importar XML</Button>
-            <Button variant="outline" onClick={() => notify({ title: "Importação de planilha em preparação" })}>Importar planilha</Button>
-            <Button variant="outline" onClick={() => notify({ title: "Sincronização marketplace em preparação" })}>Sincronizar marketplace</Button>
+            <Button variant="outline" onClick={() => router.push("/xml-center")}>Importar XML</Button>
           </div>
         </Card>
       )}
@@ -379,21 +447,16 @@ export function ProductsView() {
       {filteredProducts.length > 0 && (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1420px]">
+            <table className="w-full min-w-[760px]">
               <thead>
                 <tr className="bg-muted/50 text-xs font-bold uppercase tracking-wider text-subtle">
-                  <th className="px-4 py-3 text-left">Produto</th>
-                  <th className="px-4 py-3 text-left">SKU</th>
-                  <th className="px-4 py-3 text-left">EAN/GTIN</th>
-                  <th className="px-4 py-3 text-left">NCM</th>
-                  <th className="px-4 py-3 text-left">CEST</th>
+                  <th className="w-16 px-4 py-3 text-left">Foto</th>
+                  <th className="px-4 py-3 text-left">Nome / SKU</th>
                   <th className="px-4 py-3 text-left">Categoria</th>
                   <th className="px-4 py-3 text-center">Estoque</th>
                   <th className="px-4 py-3 text-right">Preço</th>
-                  <th className="px-4 py-3 text-left">Status fiscal</th>
-                  <th className="px-4 py-3 text-left">Marketplace</th>
-                  <th className="px-4 py-3 text-left">Última atualização</th>
-                  <th className="px-4 py-3 text-center">Ações</th>
+                  <th className="px-4 py-3 text-left">Status</th>
+                  <th className="w-12 shrink-0 px-3 py-3 text-right sm:w-[168px] sm:px-4">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -404,50 +467,101 @@ export function ProductsView() {
                   const busy = actionId === product.id;
                   return (
                     <tr key={product.id} className="transition hover:bg-muted/30">
-                      <td className="px-4 py-3.5">
-                        <Link href={`/products/${product.id}`} className="font-bold text-ink hover:underline">
+                      <td className="px-4 py-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-muted/60 text-subtle">
+                          <Package className="h-5 w-5" />
+                        </div>
+                      </td>
+                      <td className="max-w-[320px] px-4 py-3">
+                        <Link
+                          href={`/products/${product.id}`}
+                          className="line-clamp-2 font-bold text-ink hover:underline"
+                        >
                           {product.name || "Produto sem nome"}
                         </Link>
-                        <p className="mt-1 max-w-[260px] truncate text-xs text-subtle">{product.brand || product.ncmDescription || "Sem marca/descrição fiscal"}</p>
+                        <p className="mt-0.5 font-mono text-xs text-subtle">
+                          SKU: {product.code || "--"}
+                          {product.ncm ? ` · NCM ${product.ncm}` : ""}
+                        </p>
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-sm text-ink">{product.code}</td>
-                      <td className="px-4 py-3.5 font-mono text-sm text-ink">{product.barcode || "--"}</td>
-                      <td className="px-4 py-3.5">{product.ncm ? <span className="font-mono text-sm">{product.ncm}</span> : <Badge variant="danger">Sem NCM</Badge>}</td>
-                      <td className="px-4 py-3.5">{product.cest ? <span className="font-mono text-sm">{product.cest}</span> : <Badge variant="outline">Sem CEST</Badge>}</td>
-                      <td className="px-4 py-3.5 text-sm">{productCategory(product)}</td>
-                      <td className="px-4 py-3.5 text-center">
-                        <span className={cn("inline-flex min-w-10 justify-center rounded-full px-2 py-1 text-xs font-extrabold", stock === "ok" ? "bg-emerald-100 text-emerald-700" : stock === "critical" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700")}>
+                      <td className="px-4 py-3 text-sm text-ink">
+                        {productCategory(product)}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={cn(
+                            "inline-flex min-w-10 justify-center rounded-full px-2.5 py-1 text-xs font-extrabold",
+                            stock === "ok"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : stock === "critical"
+                                ? "bg-amber-100 text-amber-700"
+                                : "bg-red-100 text-red-700",
+                          )}
+                        >
                           {product.stock}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5 text-right text-sm font-bold">{formatCurrency(Number(product.price || 0))}</td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-2">
-                          <Badge variant={status.tone}>{status.label}</Badge>
-                          {pendencies > 0 && <span className="text-xs font-bold text-amber-600">{pendencies}</span>}
+                      <td className="px-4 py-3 text-right text-sm font-bold text-ink whitespace-nowrap">
+                        {formatCurrency(Number(product.price || 0))}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant={product.active ? "success" : "neutral"}>
+                            {product.active ? "Ativo" : "Inativo"}
+                          </Badge>
+                          {product.active && status.key !== "ready" && (
+                            <Badge variant={status.tone} title={`${pendencies} pendência(s) fiscal(is)`}>
+                              {status.label}
+                            </Badge>
+                          )}
                         </div>
                       </td>
-                      <td className="px-4 py-3.5"><Badge variant={marketplaceLabel(product) === "Vinculado" ? "success" : marketplaceLabel(product) === "Pendente" ? "warning" : "neutral"}>{marketplaceLabel(product)}</Badge></td>
-                      <td className="px-4 py-3.5 text-sm text-subtle">{new Date(product.updatedAt).toLocaleString("pt-BR")}</td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex flex-wrap items-center justify-center gap-1">
-                          <Button asChild variant="ghost" size="icon" title="Ver detalhes"><Link href={`/products/${product.id}`}><Eye className="h-4 w-4" /></Link></Button>
-                          <Button asChild variant="ghost" size="icon" title="Editar"><Link href={`/products/${product.id}/edit`}><Edit className="h-4 w-4" /></Link></Button>
-                          <Button variant="ghost" size="icon" title="Validar fiscalmente" onClick={() => handleValidate(product)} disabled={busy}>
-                            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-                          </Button>
-                          <Button variant="ghost" size="icon" title="Corrigir pendências" onClick={() => handleAutoFix(product)} disabled={busy}>
-                            <Sparkles className="h-4 w-4" />
-                          </Button>
-                          <Button asChild variant="ghost" size="icon" title="Ver estoque"><Link href={`/products/${product.id}/stock`}><Boxes className="h-4 w-4" /></Link></Button>
-                          <Button asChild variant="ghost" size="icon" title="Ver precificação"><Link href={`/products/${product.id}/pricing`}><Calculator className="h-4 w-4" /></Link></Button>
-                          <Button asChild variant="ghost" size="icon" title="Ver marketplace"><Link href={`/products/${product.id}/marketplace`}><ShoppingCart className="h-4 w-4" /></Link></Button>
-                          <Button asChild variant="ghost" size="icon" title="Ver documentos"><Link href={`/products/${product.id}/documents`}><FileText className="h-4 w-4" /></Link></Button>
-                          <Button asChild variant="ghost" size="icon" title="Salvar e usar na emissão"><Link href={`/emitir-nota?productId=${product.id}`}><Zap className="h-4 w-4" /></Link></Button>
-                          <Button variant="ghost" size="icon" title="Inativar" onClick={() => handleDelete(product)} disabled={busy}>
-                            <Trash2 className="h-4 w-4 text-red-500" />
-                          </Button>
-                        </div>
+                      <td className="w-12 shrink-0 px-3 py-3 sm:w-[168px] sm:px-4">
+                        <TabelaAcoes
+                          viewHref={`/products/${product.id}`}
+                          editHref={`/products/${product.id}/edit`}
+                          onDuplicate={() => handleDuplicate(product)}
+                          onDelete={() => handleDelete(product)}
+                          deleteTitle="Inativar produto"
+                          loading={busy}
+                          extraActions={[
+                            {
+                              label: "Validar fiscalmente",
+                              icon: ShieldCheck,
+                              onClick: () => handleValidate(product),
+                            },
+                            {
+                              label: "Corrigir pendências",
+                              icon: Sparkles,
+                              onClick: () => handleAutoFix(product),
+                            },
+                            {
+                              label: "Ver estoque",
+                              icon: Boxes,
+                              href: `/products/${product.id}/stock`,
+                            },
+                            {
+                              label: "Ver precificação",
+                              icon: Calculator,
+                              href: `/products/${product.id}/pricing`,
+                            },
+                            {
+                              label: "Ver marketplace",
+                              icon: ShoppingCart,
+                              href: `/products/${product.id}/marketplace`,
+                            },
+                            {
+                              label: "Ver documentos",
+                              icon: FileText,
+                              href: `/products/${product.id}/documents`,
+                            },
+                            {
+                              label: "Usar na emissão NF-e",
+                              icon: Zap,
+                              href: `/emitir-nota?productId=${product.id}`,
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                   );

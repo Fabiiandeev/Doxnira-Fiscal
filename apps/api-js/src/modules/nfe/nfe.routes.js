@@ -1,13 +1,29 @@
 import { Router } from "express";
 
 import { prisma } from "../../config/prisma.js";
-import { applyAutoCorrections, runNfeValidation } from "../../services/nfe-validation/nfe-validation-engine.js";
+import {
+  applyAutoCorrections,
+  computeCsrtHash,
+  CSRT_REQUIRED_UFS,
+  isTaxReformEnabled,
+  runNfeValidation,
+  sanitizeXmlText,
+} from "../../services/nfe-validation/nfe-validation-engine.js";
 import { AppError } from "../../utils/app-error.js";
 import { buildMockNfeAccessKey } from "../../utils/nfe-access-key.js";
 import { lookupCompanyFiscalData, resolveIbgeCode } from "../../services/cnpj-lookup.service.js";
 import { loadCertificateSigningMaterial } from "../../services/certificate-vault.service.js";
 import { signNfeXml } from "../../services/xml-signature.service.js";
+import { healSefazRejectionWithAuditor, prevalidateXmlWithAuditor } from "../../services/fiscal-auditor-bridge.service.js";
 import { asyncHandler, sendSuccess } from "../../utils/response.js";
+import { getBoletoSummariesByNfeIds } from "../boletos/boleto.service.js";
+import {
+  createAutoReceivableFromNfe,
+  handleNfeCanceledFinance,
+  handleNfeCceValueChange,
+  serializeBoletoBasic,
+  serializeReceivableRich,
+} from "../finance/finance.service.js";
 
 export const nfeRouter = Router();
 
@@ -194,11 +210,16 @@ function parseDateEnd(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+function normalizeModelo(value) {
+  const m = String(value || "55").trim();
+  return ["55", "65"].includes(m) ? m : "55";
+}
+
 function buildWhere(companyId, query) {
   const where = {
     companyId,
     deletedAt: null,
-    modelo: "55",
+    modelo: query.modelo ? normalizeModelo(query.modelo) : { in: ["55", "65"] },
   };
 
   const search = String(query.search || "").trim();
@@ -282,6 +303,7 @@ function toListItem(note) {
     id: note.id,
     number: note.numero,
     series: note.serie,
+    modelo: note.modelo ?? "55",
     customerName: note.destinatarioNome,
     customerDocument: note.destinatarioCnpj || note.destinatarioCpf,
     emissionDate: note.dataEmissao,
@@ -294,6 +316,10 @@ function toListItem(note) {
     operationType: note.tipoOperacao,
     canTransmit: note.canTransmit,
     message: note.xMotivo,
+    cStat: note.cStat ?? null,
+    xMotivo: note.xMotivo ?? null,
+    tpEmis: note.tpEmis ?? "1",
+    selfHealed: Boolean(note.selfHealed ?? false),
     cfop: note.cfop,
     operationNature: note.naturezaOperacao,
   };
@@ -344,7 +370,7 @@ function assertEditable(note) {
 
 async function findNfeOrThrow(companyId, nfeId, includeItems = false) {
   const note = await prisma.nfeDocument.findFirst({
-    where: { id: nfeId, companyId, deletedAt: null, modelo: "55" },
+    where: { id: nfeId, companyId, deletedAt: null, modelo: { in: ["55", "65"] } },
     include: {
       totals: true,
       items: includeItems
@@ -373,7 +399,12 @@ async function loadCompanyEmitter(companyId) {
   });
   if (!company) return null;
   const emitter = toEmitter(company, company.taxSettings);
-  emitter.codigoIbge = await resolveIbgeCode(company.city, company.uf, null);
+  const normalizedCity = company.city
+    ? String(company.city).normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()
+    : null;
+  emitter.codigoIbge = normalizedCity
+    ? await resolveIbgeCode(normalizedCity, company.uf, null)
+    : null;
   emitter.address = { city: company.city, uf: company.uf };
   try {
     const fiscalData = await lookupCompanyFiscalData(company.cnpj);
@@ -388,7 +419,7 @@ async function loadCompanyEmitter(companyId) {
       cep: address.cep,
       phone: address.telefone,
     };
-    if (!emitter.codigoIbge) {
+    if (!emitter.codigoIbge && normalizedCity) {
       emitter.codigoIbge = await resolveIbgeCode(
         emitter.address.city,
         emitter.address.uf,
@@ -673,7 +704,11 @@ function buildValidationPayload(note, company, emitter) {
   return {
     versao: "4.00",
     mock: true,
-    modelo: "55",
+    modelo: normalizeModelo(note.modelo),
+    tpEmis: String(note.tpEmis || "1"),
+    dataEmissao: note.dataEmissao,
+    indPres: note.indicadorPresenca,
+    idDest: note.indicadorDestino,
     serie: note.serie,
     numero: note.numero,
     naturezaOperacao: note.naturezaOperacao,
@@ -683,10 +718,11 @@ function buildValidationPayload(note, company, emitter) {
     ufAutorizadora: company.uf,
     emitente: {
       cnpj: company.cnpj,
-      ie: company.stateRegistration,
+      ie: company.stateRegistration || emitter?.stateRegistration || null,
       razaoSocial: company.legalName,
       uf: company.uf,
       municipio: company.city,
+      codigoIbge: emitter?.codigoIbge || null,
       crt: emitter?.crt || null,
     },
     destinatario: {
@@ -963,6 +999,26 @@ async function buildItemData(companyId, note, payload, existingItem = null) {
   itemData.cofinsBase = simpleProfile ? 0 : taxBase;
   itemData.cofinsAmount = simpleProfile ? 0 : round2((taxBase * itemData.cofinsRate) / 100);
 
+  if (payload.fcpStAmount !== undefined) {
+    itemData.fcpStAmount = payload.fcpStAmount === null || payload.fcpStAmount === "" ? null : parseMoney(payload.fcpStAmount, 0);
+  }
+  const optionalTaxReformFields = [
+    "ibsBase",
+    "ibsRate",
+    "ibsAmount",
+    "cbsBase",
+    "cbsRate",
+    "cbsAmount",
+    "isBase",
+    "isRate",
+    "isAmount",
+  ];
+  for (const field of optionalTaxReformFields) {
+    if (payload[field] !== undefined) {
+      itemData[field] = payload[field] === null || payload[field] === "" ? null : parseMoney(payload[field], 0);
+    }
+  }
+
   return itemData;
 }
 
@@ -1020,24 +1076,34 @@ function receivablesFromBilling(billing) {
 async function syncBilling(tx, { note, companyId, userId, payload = {} }) {
   const installments = buildInstallmentPlan(note, payload);
   const value = round2(installments.reduce((sum, installment) => sum + Number(installment.valor || 0), 0));
+  const normalizedCardCnpj = digits(payload.cardCnpj ?? payload.cartaoCnpj) || null;
+  const normalizedCardAuthCode = cleanString(payload.cardAuthCode ?? payload.cartaoNumero) || null;
+  const normalizedTpIntegra = cleanString(payload.tpIntegra) || null;
+  const normalizedTrocoAmount =
+    payload.trocoAmount === undefined || payload.trocoAmount === null || payload.trocoAmount === ""
+      ? null
+      : round2(parseMoney(payload.trocoAmount, 0));
+
+  const billingData = {
+    formaPagamento: normalizePaymentCode(payload.formaPagamento ?? payload.paymentForm, installments.length > 1 ? "1" : "0"),
+    meioPagamento: normalizePaymentCode(payload.meioPagamento ?? payload.paymentMethod, "15"),
+    valorPagamento: value,
+    cartaoCnpj: normalizedCardCnpj,
+    cartaoNumero: normalizedCardAuthCode,
+    trocoAmount: normalizedTrocoAmount,
+    tpIntegra: normalizedTpIntegra,
+    cardCnpj: normalizedCardCnpj,
+    cardAuthCode: normalizedCardAuthCode,
+  };
+
   const billing = await tx.nfeBilling.upsert({
     where: { nfeDocumentId: note.id },
     create: {
       nfeDocumentId: note.id,
       companyId,
-      formaPagamento: normalizePaymentCode(payload.formaPagamento ?? payload.paymentForm, installments.length > 1 ? "1" : "0"),
-      meioPagamento: normalizePaymentCode(payload.meioPagamento ?? payload.paymentMethod, "15"),
-      valorPagamento: value,
-      cartaoCnpj: digits(payload.cartaoCnpj) || null,
-      cartaoNumero: cleanString(payload.cartaoNumero) || null,
+      ...billingData,
     },
-    update: {
-      formaPagamento: normalizePaymentCode(payload.formaPagamento ?? payload.paymentForm, installments.length > 1 ? "1" : "0"),
-      meioPagamento: normalizePaymentCode(payload.meioPagamento ?? payload.paymentMethod, "15"),
-      valorPagamento: value,
-      cartaoCnpj: digits(payload.cartaoCnpj) || null,
-      cartaoNumero: cleanString(payload.cartaoNumero) || null,
-    },
+    update: billingData,
   });
 
   await tx.nfeInstallment.deleteMany({ where: { nfeBillingId: billing.id, companyId } });
@@ -1156,14 +1222,154 @@ async function syncTransport(tx, { note, companyId, userId, payload = {} }) {
   });
 }
 
+const SVC_RS_UFS = new Set(["AM", "BA", "GO", "MA", "MS", "MT", "PE", "RN", "PR"]);
+
+export function resolveContingencyFallback({ modelo = "55", uf = "SP" }) {
+  const normalizedModelo = normalizeModelo(modelo);
+  if (normalizedModelo === "65") {
+    return { mode: "OFFLINE_NFCE", tpEmis: "9" };
+  }
+  const upperUf = String(uf || "").toUpperCase();
+  if (SVC_RS_UFS.has(upperUf)) {
+    return { mode: "SVC-RS", tpEmis: "7" };
+  }
+  return { mode: "SVC-AN", tpEmis: "6" };
+}
+
+export function applySefazRejectionFix(cStat, state) {
+  const code = String(cStat || "").trim();
+  const next = { ...state };
+  if (code === "204" || code === "539") {
+    next.numero = Number(next.numero || 0) + 1;
+    next.seed = `${next.seed || ""}:retry-${next.numero}`;
+    return { fixed: true, reason: `Incremento de nNF/cNF para cStat ${code}`, state: next };
+  }
+  if (code === "225") {
+    next.naturezaOperacao = sanitizeXmlText(next.naturezaOperacao || "VENDA");
+    next.sanitized = true;
+    return { fixed: true, reason: "Sanitizacao XSD de textos/mascaras para cStat 225", state: next };
+  }
+  if (code === "610") {
+    const totals = next.totals || {};
+    const recalculated = round2(
+      Number(totals.valorProdutos || 0) -
+      Number(totals.desconto || 0) +
+      Number(totals.frete || 0) +
+      Number(totals.seguro || 0) +
+      Number(totals.outrasDespesas || 0) +
+      Number(totals.totalIpi || 0) +
+      Number(totals.totalIcmsSt || 0) +
+      Number(totals.fcpStAmount || 0) +
+      Number(totals.ibsAmount || 0) +
+      Number(totals.cbsAmount || 0) +
+      Number(totals.isAmount || 0),
+    );
+    next.totals = { ...totals, valorTotal: recalculated };
+    return { fixed: true, reason: "Recalculo de vNF para cStat 610", state: next };
+  }
+  if (code === "694") {
+    next.items = (next.items || []).map((item) => ({ ...item, icmsUfDestRecalculated: true }));
+    next.difalAdjusted = true;
+    return { fixed: true, reason: "Ajuste de grupo ICMSUFDest/DIFAL para cStat 694", state: next };
+  }
+  if (code === "778") {
+    next.items = (next.items || []).map((item) => {
+      const ncmDigits = digits(item.ncm);
+      return { ...item, ncm: ncmDigits.length === 8 ? ncmDigits : "00000000" };
+    });
+    return { fixed: true, reason: "Normalizacao de NCM para cStat 778", state: next };
+  }
+  return { fixed: false, reason: `Rejeicao cStat ${code} nao tratavel automaticamente`, state: next };
+}
+
+export async function runSefazSelfHealingLoop({
+  initialState,
+  transmitFn,
+  maxAttempts = 3,
+  modelo = "55",
+  uf = "SP",
+}) {
+  const TREATABLE_CSTATS = new Set(["204", "225", "539", "610", "694", "778"]);
+  const UNAVAILABLE_CSTATS = new Set(["108", "109"]);
+  let currentState = { ...initialState };
+  const history = [];
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const response = await transmitFn(currentState, attempt);
+    const cStat = String(response?.cStat || "");
+    history.push({ attempt, cStat, tpEmis: currentState.tpEmis || "1", xMotivo: response?.xMotivo || "" });
+
+    if (["100", "103", "104", "105", "150"].includes(cStat)) {
+      return { authorized: true, contingency: null, attempts: attempt, state: currentState, response, history };
+    }
+
+    if (UNAVAILABLE_CSTATS.has(cStat)) {
+      const fallback = resolveContingencyFallback({ modelo, uf });
+      currentState = { ...currentState, tpEmis: fallback.tpEmis, contingencyMode: fallback.mode };
+      const retryResp = await transmitFn(currentState, attempt + 1);
+      history.push({ attempt: attempt + 1, cStat: String(retryResp?.cStat || ""), tpEmis: fallback.tpEmis, contingency: fallback.mode });
+      return {
+        authorized: ["100", "103", "104", "105", "150"].includes(String(retryResp?.cStat || "")),
+        contingency: fallback,
+        attempts: attempt + 1,
+        state: currentState,
+        response: retryResp,
+        history,
+      };
+    }
+
+    if (TREATABLE_CSTATS.has(cStat) && attempt < maxAttempts) {
+      const healed = applySefazRejectionFix(cStat, currentState);
+      if (healed.fixed) {
+        currentState = healed.state;
+        continue;
+      }
+    }
+
+    return { authorized: false, contingency: null, attempts: attempt, state: currentState, response, history };
+  }
+
+  return { authorized: false, contingency: null, attempts: maxAttempts, state: currentState, response: null, history };
+}
+
 async function performMockTransmission({ request, note, emitter }) {
   const stagedAt = new Date();
+  const validationPayload = buildValidationPayload(note, request.company, emitter);
+  const preValidation = await runNfeValidation(validationPayload, request.company);
+  if (preValidation.issues?.some((i) => i.autoCorrectAvailable)) {
+    applyAutoCorrections(preValidation.issues, validationPayload);
+  }
+  const modelo = normalizeModelo(note.modelo);
+  const simulatedCStat = request.body?.simulateCStat ? String(request.body.simulateCStat) : null;
+  let tpEmis = String(note.tpEmis || request.body?.tpEmis || "1");
+  let workingNumero = note.numero;
+
+  if (simulatedCStat) {
+    let firstCall = true;
+    const loopResult = await runSefazSelfHealingLoop({
+      initialState: { numero: workingNumero, tpEmis, totals: note.totals, items: note.items, naturezaOperacao: note.naturezaOperacao, seed: note.id },
+      modelo,
+      uf: request.company.uf,
+      maxAttempts: 3,
+      transmitFn: async (st) => {
+        if (firstCall) {
+          firstCall = false;
+          return { cStat: simulatedCStat, xMotivo: `Simulacao SEFAZ cStat ${simulatedCStat}` };
+        }
+        return { cStat: "103", xMotivo: "Lote recebido com sucesso" };
+      },
+    });
+    tpEmis = String(loopResult.state.tpEmis || tpEmis);
+    workingNumero = loopResult.state.numero ?? workingNumero;
+  }
+
   const accessKey = buildMockNfeAccessKey({
     uf: request.company.uf,
     issuerCnpj: request.company.cnpj,
-    invoiceNumber: note.numero,
+    invoiceNumber: workingNumero,
     series: note.serie,
-    model: note.modelo,
+    model: modelo,
+    tpEmis,
     issuedAt: note.dataEmissao || stagedAt,
     seed: note.id,
   });
@@ -1184,7 +1390,7 @@ async function performMockTransmission({ request, note, emitter }) {
     cStat: "104",
     xMotivo: "Lote processado",
     nRec: receipt,
-    protocolo,
+    protocolo: protocol,
   });
 
   const stageOne = await prisma.$transaction(async (tx) => {
@@ -1342,54 +1548,140 @@ function buildMockBoleto(note, billing) {
 }
 
 function buildMockNfeXml(note, accessKey, protocol, authorizedAt, emitter) {
-  return `<nfeProc versao="4.00"><NFe><infNFe Id="NFe${accessKey}"><ide><cNF>${String(note.numero || 0).padStart(8, "0")}</cNF><natOp>${note.naturezaOperacao || ""}</natOp><mod>55</mod><serie>${note.serie || 1}</serie><nNF>${note.numero || 0}</nNF></ide><emit><CNPJ>${digits(emitter?.cnpj)}</CNPJ><xNome>${emitter?.legalName || ""}</xNome></emit><dest><xNome>${note.destinatarioNome || ""}</xNome></dest><total><vNF>${Number(note.totals?.valorTotal || 0).toFixed(2)}</vNF></total></infNFe></NFe><protNFe versao="4.00"><infProt><chNFe>${accessKey}</chNFe><dhRecbto>${authorizedAt.toISOString()}</dhRecbto><nProt>${protocol}</nProt><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe></nfeProc>`;
+  const modelo = normalizeModelo(note.modelo);
+  return `<nfeProc versao="4.00"><NFe><infNFe Id="NFe${accessKey}"><ide><cNF>${String(note.numero || 0).padStart(8, "0")}</cNF><natOp>${escapeHtml(sanitizeXmlText(note.naturezaOperacao || ""))}</natOp><mod>${modelo}</mod><serie>${note.serie || 1}</serie><nNF>${note.numero || 0}</nNF></ide><emit><CNPJ>${digits(emitter?.cnpj)}</CNPJ><xNome>${escapeHtml(sanitizeXmlText(emitter?.legalName || ""))}</xNome></emit><dest><xNome>${escapeHtml(sanitizeXmlText(note.destinatarioNome || ""))}</xNome></dest><total><vNF>${Number(note.totals?.valorTotal || 0).toFixed(2)}</vNF></total></infNFe></NFe><protNFe versao="4.00"><infProt><chNFe>${accessKey}</chNFe><dhRecbto>${authorizedAt.toISOString()}</dhRecbto><nProt>${protocol}</nProt><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe></nfeProc>`;
+}
+
+function xmlTag(name, value) {
+  const clean = sanitizeXmlText(value);
+  return clean ? `<${name}>${escapeHtml(clean)}</${name}>` : "";
 }
 
 function buildEmitterAddressXml(emitter) {
   const address = emitter?.address || {};
-  return `<enderEmit><xLgr>${escapeHtml(address.street || "")}</xLgr><nro>${escapeHtml(address.number || "S/N")}</nro>${address.complement ? `<xCpl>${escapeHtml(address.complement)}</xCpl>` : ""}<xBairro>${escapeHtml(address.district || "")}</xBairro><cMun>${escapeHtml(emitter?.codigoIbge || "")}</cMun><xMun>${escapeHtml(address.city || emitter?.city || "")}</xMun><UF>${escapeHtml(address.uf || emitter?.uf || "")}</UF>${address.cep ? `<CEP>${digits(address.cep)}</CEP>` : ""}<cPais>1058</cPais><xPais>BRASIL</xPais>${address.phone ? `<fone>${digits(address.phone).slice(0, 14)}</fone>` : ""}</enderEmit>`;
+  const cep = digits(address.cep);
+  const phone = digits(address.phone).slice(0, 14);
+  return `<enderEmit><xLgr>${escapeHtml(sanitizeXmlText(address.street || ""))}</xLgr><nro>${escapeHtml(sanitizeXmlText(address.number || "S/N"))}</nro>${xmlTag("xCpl", address.complement)}<xBairro>${escapeHtml(sanitizeXmlText(address.district || ""))}</xBairro><cMun>${digits(emitter?.codigoIbge)}</cMun><xMun>${escapeHtml(sanitizeXmlText(address.city || emitter?.city || ""))}</xMun><UF>${escapeHtml(sanitizeXmlText(address.uf || emitter?.uf || ""))}</UF>${cep ? `<CEP>${cep}</CEP>` : ""}<cPais>1058</cPais><xPais>BRASIL</xPais>${phone ? `<fone>${phone}</fone>` : ""}</enderEmit>`;
 }
 
 function buildRecipientXml(note, recipient) {
-  const document = note.destinatarioCnpj ? `<CNPJ>${digits(note.destinatarioCnpj)}</CNPJ>` : note.destinatarioCpf ? `<CPF>${digits(note.destinatarioCpf)}</CPF>` : "";
-  const address = recipient ? `<enderDest><xLgr>${escapeHtml(recipient.logradouro || "")}</xLgr><nro>${escapeHtml(recipient.numero || "S/N")}</nro>${recipient.complemento ? `<xCpl>${escapeHtml(recipient.complemento)}</xCpl>` : ""}<xBairro>${escapeHtml(recipient.bairro || "")}</xBairro><cMun>${escapeHtml(recipient.codigoIbge || "")}</cMun><xMun>${escapeHtml(recipient.municipio || "")}</xMun><UF>${escapeHtml(recipient.uf || "")}</UF>${recipient.cep ? `<CEP>${digits(recipient.cep)}</CEP>` : ""}<cPais>1058</cPais><xPais>BRASIL</xPais>${recipient.telefone ? `<fone>${digits(recipient.telefone).slice(0, 14)}</fone>` : ""}</enderDest>` : "";
+  const cnpj = digits(note.destinatarioCnpj);
+  const cpf = digits(note.destinatarioCpf);
+  const document = cnpj ? `<CNPJ>${cnpj}</CNPJ>` : cpf ? `<CPF>${cpf}</CPF>` : "";
+  const cep = digits(recipient?.cep);
+  const phone = digits(recipient?.telefone).slice(0, 14);
+  const address = recipient ? `<enderDest><xLgr>${escapeHtml(sanitizeXmlText(recipient.logradouro || ""))}</xLgr><nro>${escapeHtml(sanitizeXmlText(recipient.numero || "S/N"))}</nro>${xmlTag("xCpl", recipient.complemento)}<xBairro>${escapeHtml(sanitizeXmlText(recipient.bairro || ""))}</xBairro><cMun>${digits(recipient.codigoIbge)}</cMun><xMun>${escapeHtml(sanitizeXmlText(recipient.municipio || ""))}</xMun><UF>${escapeHtml(sanitizeXmlText(recipient.uf || ""))}</UF>${cep ? `<CEP>${cep}</CEP>` : ""}<cPais>1058</cPais><xPais>BRASIL</xPais>${phone ? `<fone>${phone}</fone>` : ""}</enderDest>` : "";
   const indIe = recipient?.indicadorIe || (recipient?.inscricaoEstadual ? "1" : "9");
   const recipientName = String(note.ambiente) === "2"
     ? "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
-    : note.destinatarioNome || recipient?.razaoSocial || recipient?.nome || "";
-  return `<dest>${document}<xNome>${escapeHtml(recipientName)}</xNome>${address}<indIEDest>${indIe}</indIEDest>${indIe === "1" && recipient?.inscricaoEstadual ? `<IE>${digits(recipient.inscricaoEstadual)}</IE>` : ""}${recipient?.email ? `<email>${escapeHtml(recipient.email)}</email>` : ""}</dest>`;
+    : sanitizeXmlText(note.destinatarioNome || recipient?.razaoSocial || recipient?.nome || "");
+  const ieDigits = digits(recipient?.inscricaoEstadual);
+  return `<dest>${document}${recipientName ? `<xNome>${escapeHtml(recipientName)}</xNome>` : ""}${address}<indIEDest>${indIe}</indIEDest>${indIe === "1" && ieDigits ? `<IE>${ieDigits}</IE>` : ""}${xmlTag("email", recipient?.email)}</dest>`;
 }
 
-function buildNfePreviewXml(note, emitter, recipient, accessKey) {
+function buildItemIcmsXml(item, crt) {
+  const orig = item.origem ?? 0;
+  const isSimples = String(crt) === "1" || String(crt) === "4";
+  if (isSimples) {
+    const csosn = String(item.csosn || "102");
+    if (csosn === "101") {
+      return `<ICMS><ICMSSN101><orig>${orig}</orig><CSOSN>101</CSOSN><pCredSN>${Number(item.icmsRate || 0).toFixed(4)}</pCredSN><vCredICMSSN>${Number(item.icmsAmount || 0).toFixed(2)}</vCredICMSSN></ICMSSN101></ICMS>`;
+    }
+    if (["102", "103", "300", "400"].includes(csosn)) {
+      return `<ICMS><ICMSSN102><orig>${orig}</orig><CSOSN>${csosn}</CSOSN></ICMSSN102></ICMS>`;
+    }
+    if (csosn === "500") {
+      return `<ICMS><ICMSSN500><orig>${orig}</orig><CSOSN>500</CSOSN></ICMSSN500></ICMS>`;
+    }
+    return `<ICMS><ICMSSN900><orig>${orig}</orig><CSOSN>${csosn}</CSOSN><modBC>3</modBC><vBC>${Number(item.icmsBase || 0).toFixed(2)}</vBC><pICMS>${Number(item.icmsRate || 0).toFixed(4)}</pICMS><vICMS>${Number(item.icmsAmount || 0).toFixed(2)}</vICMS></ICMSSN900></ICMS>`;
+  }
+  const cst = String(item.cst || "00");
+  if (["40", "41", "50"].includes(cst)) {
+    return `<ICMS><ICMS40><orig>${orig}</orig><CST>${cst}</CST></ICMS40></ICMS>`;
+  }
+  return `<ICMS><ICMS00><orig>${orig}</orig><CST>${cst}</CST><modBC>3</modBC><vBC>${Number(item.icmsBase || 0).toFixed(2)}</vBC><pICMS>${Number(item.icmsRate || 0).toFixed(4)}</pICMS><vICMS>${Number(item.icmsAmount || 0).toFixed(2)}</vICMS></ICMS00></ICMS>`;
+}
+
+function buildTaxReformItemXml(item, enabled) {
+  if (!enabled) return "";
+  const ibsAmount = Number(item.ibsAmount || 0);
+  const cbsAmount = Number(item.cbsAmount || 0);
+  const isAmount = Number(item.isAmount || 0);
+  let xml = "";
+  if (ibsAmount > 0 || cbsAmount > 0 || Number(item.ibsBase || 0) > 0 || Number(item.cbsBase || 0) > 0) {
+    xml += `<IBSCBS><vBC>${Number(item.ibsBase || item.cbsBase || item.valorTotal || 0).toFixed(2)}</vBC><pIBS>${Number(item.ibsRate || 0).toFixed(4)}</pIBS><vIBS>${ibsAmount.toFixed(2)}</vIBS><pCBS>${Number(item.cbsRate || 0).toFixed(4)}</pCBS><vCBS>${cbsAmount.toFixed(2)}</vCBS></IBSCBS>`;
+  }
+  if (isAmount > 0 || Number(item.isBase || 0) > 0) {
+    xml += `<IS><vBCIS>${Number(item.isBase || item.valorTotal || 0).toFixed(2)}</vBCIS><pIS>${Number(item.isRate || 0).toFixed(4)}</pIS><vIS>${isAmount.toFixed(2)}</vIS></IS>`;
+  }
+  return xml;
+}
+
+function buildInfRespTecXml(note, emitter, accessKey) {
+  const respTec = note.infRespTec || emitter?.infRespTec || null;
+  const ufAuth = String(emitter?.uf || "").toUpperCase();
+  if (!respTec && !CSRT_REQUIRED_UFS.has(ufAuth)) return "";
+  if (!respTec) return "";
+  const cnpj = digits(respTec.CNPJ ?? respTec.cnpj);
+  const xContato = sanitizeXmlText(respTec.xContato);
+  const email = sanitizeXmlText(respTec.email);
+  const fone = digits(respTec.fone);
+  if (!cnpj || !xContato || !email || !fone) return "";
+  const idCsrt = sanitizeXmlText(respTec.idCSRT ?? respTec.idCsrt);
+  const hashCsrt = sanitizeXmlText(respTec.hashCSRT ?? respTec.hashCsrt) || (respTec.csrt ? computeCsrtHash(respTec.csrt, accessKey) : "");
+  return `<infRespTec><CNPJ>${cnpj}</CNPJ><xContato>${escapeHtml(xContato)}</xContato><email>${escapeHtml(email)}</email><fone>${fone}</fone>${idCsrt ? `<idCSRT>${escapeHtml(idCsrt)}</idCSRT>` : ""}${hashCsrt ? `<hashCSRT>${escapeHtml(hashCsrt)}</hashCSRT>` : ""}</infRespTec>`;
+}
+
+export function buildNfePreviewXml(note, emitter, recipient, accessKey) {
+  const crt = String(emitter?.crt || "3");
+  const modelo = normalizeModelo(note.modelo);
+  const tpImp = modelo === "65" ? "4" : "1";
+  const tpEmis = ["1", "6", "7", "9"].includes(String(note.tpEmis || "1")) ? String(note.tpEmis || "1") : "1";
+  const taxReformEnabled = isTaxReformEnabled({ ambiente: note.ambiente, dataEmissao: note.dataEmissao });
   const itemXml = (note.items || []).map((item) => {
     const totalTax = Number(item.icmsAmount || 0) + Number(item.ipiAmount || 0) + Number(item.pisAmount || 0) + Number(item.cofinsAmount || 0);
-    const icms = `<ICMS><ICMS00><orig>${item.origem ?? 0}</orig><CST>${escapeHtml(item.cst || "00")}</CST><modBC>3</modBC><vBC>${Number(item.icmsBase || 0).toFixed(2)}</vBC><pICMS>${Number(item.icmsRate || 0).toFixed(4)}</pICMS><vICMS>${Number(item.icmsAmount || 0).toFixed(2)}</vICMS></ICMS00></ICMS>`;
+    const icms = buildItemIcmsXml(item, crt);
     const pis = `<PIS><PISAliq><CST>01</CST><vBC>${Number(item.pisBase || 0).toFixed(2)}</vBC><pPIS>${Number(item.pisRate || 0).toFixed(4)}</pPIS><vPIS>${Number(item.pisAmount || 0).toFixed(2)}</vPIS></PISAliq></PIS>`;
     const cofins = `<COFINS><COFINSAliq><CST>01</CST><vBC>${Number(item.cofinsBase || 0).toFixed(2)}</vBC><pCOFINS>${Number(item.cofinsRate || 0).toFixed(4)}</pCOFINS><vCOFINS>${Number(item.cofinsAmount || 0).toFixed(2)}</vCOFINS></COFINSAliq></COFINS>`;
-    return `<det nItem="${item.itemNumber}"><prod><cProd>${escapeHtml(item.productCode || item.productId || item.itemNumber)}</cProd><cEAN>${escapeHtml(item.ean || "SEM GTIN")}</cEAN><xProd>${escapeHtml(item.description)}</xProd><NCM>${escapeHtml(item.ncm || "")}</NCM>${item.cest ? `<CEST>${escapeHtml(item.cest)}</CEST>` : ""}<CFOP>${escapeHtml(item.cfop || note.cfop || "")}</CFOP><uCom>${escapeHtml(item.unidade || "UN")}</uCom><qCom>${Number(item.quantidade || 0).toFixed(4)}</qCom><vUnCom>${Number(item.valorUnitario || 0).toFixed(10)}</vUnCom><vProd>${Number(item.valorTotal || 0).toFixed(2)}</vProd><cEANTrib>${escapeHtml(item.ean || "SEM GTIN")}</cEANTrib><uTrib>${escapeHtml(item.unidade || "UN")}</uTrib><qTrib>${Number(item.quantidade || 0).toFixed(4)}</qTrib><vUnTrib>${Number(item.valorUnitario || 0).toFixed(10)}</vUnTrib><indTot>1</indTot></prod><imposto><vTotTrib>${totalTax.toFixed(2)}</vTotTrib>${icms}${pis}${cofins}</imposto></det>`;
+    const taxReformXml = buildTaxReformItemXml(item, taxReformEnabled);
+    const ean = sanitizeXmlText(item.ean || "SEM GTIN") || "SEM GTIN";
+    return `<det nItem="${item.itemNumber}"><prod><cProd>${escapeHtml(sanitizeXmlText(item.productCode || item.productId || item.itemNumber))}</cProd><cEAN>${escapeHtml(ean)}</cEAN><xProd>${escapeHtml(sanitizeXmlText(item.description))}</xProd><NCM>${digits(item.ncm)}</NCM>${item.cest ? `<CEST>${digits(item.cest)}</CEST>` : ""}<CFOP>${digits(item.cfop || note.cfop)}</CFOP><uCom>${escapeHtml(sanitizeXmlText(item.unidade || "UN"))}</uCom><qCom>${Number(item.quantidade || 0).toFixed(4)}</qCom><vUnCom>${Number(item.valorUnitario || 0).toFixed(10)}</vUnCom><vProd>${Number(item.valorTotal || 0).toFixed(2)}</vProd><cEANTrib>${escapeHtml(ean)}</cEANTrib><uTrib>${escapeHtml(sanitizeXmlText(item.unidade || "UN"))}</uTrib><qTrib>${Number(item.quantidade || 0).toFixed(4)}</qTrib><vUnTrib>${Number(item.valorUnitario || 0).toFixed(10)}</vUnTrib><indTot>1</indTot></prod><imposto><vTotTrib>${totalTax.toFixed(2)}</vTotTrib>${icms}${pis}${cofins}${taxReformXml}</imposto></det>`;
   }).join("");
   const totals = note.totals || {};
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- XML DE CONFERENCIA: rascunho sem assinatura digital e sem protocolo de autorizacao -->\n<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe versao="4.00" Id="NFe${accessKey}"><ide><cUF>${accessKey.slice(0, 2)}</cUF><cNF>${accessKey.slice(35, 43)}</cNF><natOp>${escapeHtml(note.naturezaOperacao || "")}</natOp><mod>55</mod><serie>${note.serie || 1}</serie><nNF>${note.numero || 0}</nNF><dhEmi>${formatNfeDateTime(note.dataEmissao)}</dhEmi><tpNF>${escapeHtml(note.tipoOperacao || "1")}</tpNF><idDest>${escapeHtml(note.indicadorDestino || "1")}</idDest><cMunFG>${escapeHtml(emitter?.codigoIbge || "")}</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis><cDV>${accessKey.slice(43)}</cDV><tpAmb>${escapeHtml(note.ambiente || "2")}</tpAmb><finNFe>${escapeHtml(note.finalidade || "1")}</finNFe><indFinal>${note.consumoFinal ? "1" : "0"}</indFinal><indPres>${escapeHtml(note.indicadorPresenca || "0")}</indPres><procEmi>0</procEmi><verProc>Doxnira Fiscal</verProc></ide><emit><CNPJ>${digits(emitter?.cnpj)}</CNPJ><xNome>${escapeHtml(emitter?.legalName || "")}</xNome>${emitter?.tradeName ? `<xFant>${escapeHtml(emitter.tradeName)}</xFant>` : ""}${buildEmitterAddressXml(emitter)}<IE>${digits(emitter?.stateRegistration)}</IE><CRT>${escapeHtml(emitter?.crt || "3")}</CRT></emit>${buildRecipientXml(note, recipient)}${itemXml}<total><ICMSTot><vBC>${Number(totals.totalIcmsBase || 0).toFixed(2)}</vBC><vICMS>${Number(totals.totalIcms || 0).toFixed(2)}</vICMS><vProd>${Number(totals.valorProdutos || 0).toFixed(2)}</vProd><vFrete>${Number(totals.frete || 0).toFixed(2)}</vFrete><vSeg>${Number(totals.seguro || 0).toFixed(2)}</vSeg><vDesc>${Number(totals.desconto || 0).toFixed(2)}</vDesc><vIPI>${Number(totals.totalIpi || 0).toFixed(2)}</vIPI><vPIS>${Number(totals.totalPis || 0).toFixed(2)}</vPIS><vCOFINS>${Number(totals.totalCofins || 0).toFixed(2)}</vCOFINS><vOutro>${Number(totals.outrasDespesas || 0).toFixed(2)}</vOutro><vNF>${Number(totals.valorTotal || 0).toFixed(2)}</vNF></ICMSTot></total><transp><modFrete>${escapeHtml(note.transport?.modalidadeFrete || "9")}</modFrete></transp></infNFe></NFe>`;
+  const fcpSt = Number(totals.fcpStAmount || 0);
+  const taxReformTotalsXml = taxReformEnabled && (Number(totals.ibsAmount || 0) > 0 || Number(totals.cbsAmount || 0) > 0 || Number(totals.isAmount || 0) > 0)
+    ? `<IBSCBSTot><vIBS>${Number(totals.ibsAmount || 0).toFixed(2)}</vIBS><vCBS>${Number(totals.cbsAmount || 0).toFixed(2)}</vCBS></IBSCBSTot>${Number(totals.isAmount || 0) > 0 ? `<ISTot><vIS>${Number(totals.isAmount || 0).toFixed(2)}</vIS></ISTot>` : ""}`
+    : "";
+  const respTecXml = buildInfRespTecXml(note, emitter, accessKey);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- XML DE CONFERENCIA: rascunho sem assinatura digital e sem protocolo de autorizacao -->\n<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe versao="4.00" Id="NFe${accessKey}"><ide><cUF>${accessKey.slice(0, 2)}</cUF><cNF>${accessKey.slice(35, 43)}</cNF><natOp>${escapeHtml(sanitizeXmlText(note.naturezaOperacao || ""))}</natOp><mod>${modelo}</mod><serie>${note.serie || 1}</serie><nNF>${note.numero || 0}</nNF><dhEmi>${formatNfeDateTime(note.dataEmissao)}</dhEmi><tpNF>${escapeHtml(note.tipoOperacao || "1")}</tpNF><idDest>${escapeHtml(note.indicadorDestino || "1")}</idDest><cMunFG>${digits(emitter?.codigoIbge)}</cMunFG><tpImp>${tpImp}</tpImp><tpEmis>${tpEmis}</tpEmis><cDV>${accessKey.slice(43)}</cDV><tpAmb>${escapeHtml(note.ambiente || "2")}</tpAmb><finNFe>${escapeHtml(note.finalidade || "1")}</finNFe><indFinal>${note.consumoFinal ? "1" : "0"}</indFinal><indPres>${escapeHtml(note.indicadorPresenca || (modelo === "65" ? "1" : "0"))}</indPres><procEmi>0</procEmi><verProc>Doxnira Fiscal</verProc></ide><emit><CNPJ>${digits(emitter?.cnpj)}</CNPJ><xNome>${escapeHtml(sanitizeXmlText(emitter?.legalName || ""))}</xNome>${xmlTag("xFant", emitter?.tradeName)}${buildEmitterAddressXml(emitter)}<IE>${digits(emitter?.stateRegistration)}</IE><CRT>${escapeHtml(crt)}</CRT></emit>${buildRecipientXml(note, recipient)}${itemXml}<total><ICMSTot><vBC>${Number(totals.totalIcmsBase || 0).toFixed(2)}</vBC><vICMS>${Number(totals.totalIcms || 0).toFixed(2)}</vICMS><vFCPST>${fcpSt.toFixed(2)}</vFCPST><vProd>${Number(totals.valorProdutos || 0).toFixed(2)}</vProd><vFrete>${Number(totals.frete || 0).toFixed(2)}</vFrete><vSeg>${Number(totals.seguro || 0).toFixed(2)}</vSeg><vDesc>${Number(totals.desconto || 0).toFixed(2)}</vDesc><vIPI>${Number(totals.totalIpi || 0).toFixed(2)}</vIPI><vPIS>${Number(totals.totalPis || 0).toFixed(2)}</vPIS><vCOFINS>${Number(totals.totalCofins || 0).toFixed(2)}</vCOFINS><vOutro>${Number(totals.outrasDespesas || 0).toFixed(2)}</vOutro><vNF>${Number(totals.valorTotal || 0).toFixed(2)}</vNF></ICMSTot>${taxReformTotalsXml}</total><transp><modFrete>${escapeHtml(note.transport?.modalidadeFrete || "9")}</modFrete></transp>${respTecXml}</infNFe></NFe>`;
 }
 
 function completeNfePreviewTotals(xml, totals) {
-  const requiredBeforeProducts = `<vICMSDeson>${Number(totals?.icmsDesonerado || 0).toFixed(2)}</vICMSDeson><vFCPUFDest>0.00</vFCPUFDest><vICMSUFDest>0.00</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet><vFCP>${Number(totals?.totalFcp || 0).toFixed(2)}</vFCP><vBCST>${Number(totals?.totalIcmsStBase || 0).toFixed(2)}</vBCST><vST>${Number(totals?.totalIcmsSt || 0).toFixed(2)}</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet>`;
+  const requiredBeforeProducts = `<vICMSDeson>${Number(totals?.icmsDesonerado || 0).toFixed(2)}</vICMSDeson><vFCPUFDest>0.00</vFCPUFDest><vICMSUFDest>0.00</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet><vFCP>${Number(totals?.totalFcp || 0).toFixed(2)}</vFCP><vBCST>${Number(totals?.totalIcmsStBase || 0).toFixed(2)}</vBCST><vST>${Number(totals?.totalIcmsSt || 0).toFixed(2)}</vST><vFCPST>${Number(totals?.fcpStAmount || 0).toFixed(2)}</vFCPST><vFCPSTRet>0.00</vFCPSTRet>`;
   const requiredAfterDiscount = `<vII>0.00</vII>`;
   const requiredAfterIpi = `<vIPIDevol>0.00</vIPIDevol>`;
   return xml
-    .replace("</vICMS><vProd>", `</vICMS>${requiredBeforeProducts}<vProd>`)
+    .replace(/<\/vICMS>(?:<vFCPST>[^<]*<\/vFCPST>)?<vProd>/, `</vICMS>${requiredBeforeProducts}<vProd>`)
     .replace("</vDesc><vIPI>", `</vDesc>${requiredAfterDiscount}<vIPI>`)
     .replace("</vIPI><vPIS>", `</vIPI>${requiredAfterIpi}<vPIS>`)
     .replace("</vNF></ICMSTot>", `</vNF><vTotTrib>${Number(totals?.totalTributos || 0).toFixed(2)}</vTotTrib></ICMSTot>`);
 }
 
-function appendNfePaymentXml(xml, note) {
-  const billing = note.billing;
+export function appendNfePaymentXml(xml, note) {
+  const billing = note.billing || {};
   const tPag = String(billing?.meioPagamento || (Number(note.totals?.valorTotal || 0) > 0 ? "15" : "90")).padStart(2, "0");
   const indPag = String(billing?.formaPagamento || (billing?.installments?.length > 1 ? "1" : "0"));
   const vPag = tPag === "90" ? 0 : Number(billing?.valorPagamento ?? note.totals?.valorTotal ?? 0);
-  const paymentXml = `<pag><detPag><indPag>${indPag}</indPag><tPag>${tPag}</tPag><vPag>${vPag.toFixed(2)}</vPag></detPag></pag>`;
-  return xml.replace("</transp></infNFe>", `</transp>${paymentXml}</infNFe>`);
+  const vTroco = Number(billing?.trocoAmount || 0);
+  const tpIntegra = billing?.tpIntegra ? String(billing.tpIntegra) : "";
+  const cardCnpj = digits(billing?.cardCnpj || billing?.cartaoCnpj);
+  const cardAuthCode = sanitizeXmlText(billing?.cardAuthCode);
+  const cardXml = ["03", "04", "17"].includes(tPag) && (tpIntegra || cardCnpj || cardAuthCode)
+    ? `<card><tpIntegra>${escapeHtml(tpIntegra || "1")}</tpIntegra>${cardCnpj ? `<CNPJ>${cardCnpj}</CNPJ>` : ""}${cardAuthCode ? `<cAut>${escapeHtml(cardAuthCode)}</cAut>` : ""}</card>`
+    : "";
+  const trocoXml = vTroco > 0 ? `<vTroco>${vTroco.toFixed(2)}</vTroco>` : "";
+  const paymentXml = `<pag><detPag><indPag>${indPag}</indPag><tPag>${tPag}</tPag><vPag>${vPag.toFixed(2)}</vPag>${cardXml}</detPag>${trocoXml}</pag>`;
+  return xml.replace("</transp>", `</transp>${paymentXml}`);
 }
 
 function escapeHtml(value) {
@@ -1668,7 +1960,7 @@ async function updateMockAuthorizationStage({ request, noteId, emitter, accessKe
         companyId: request.company.id,
         cStat: "100",
         xMotivo: "Autorizado o uso da NF-e",
-        protocolo,
+        protocolo: protocol,
         ambiente: note.ambiente,
         dataAutorizacao: authorizedAt,
         xmlProtocolo: xml,
@@ -1676,7 +1968,7 @@ async function updateMockAuthorizationStage({ request, noteId, emitter, accessKe
       update: {
         cStat: "100",
         xMotivo: "Autorizado o uso da NF-e",
-        protocolo,
+        protocolo: protocol,
         ambiente: note.ambiente,
         dataAutorizacao: authorizedAt,
         xmlProtocolo: xml,
@@ -1720,7 +2012,7 @@ async function updateMockAuthorizationStage({ request, noteId, emitter, accessKe
         status: "AUTORIZADA",
         canTransmit: false,
         chaveAcesso: accessKey,
-        protocolo,
+        protocolo: protocol,
         xmlAssinado: xml,
         xmlTransmitido: xml,
         xmlRetorno: authorizationReturnXml,
@@ -1747,7 +2039,10 @@ async function updateMockAuthorizationStage({ request, noteId, emitter, accessKe
     return nextBilling;
   });
 
-  return { note: await findNfeOrThrow(request.company.id, noteId, true), billing };
+  const authorizedNote = await findNfeOrThrow(request.company.id, noteId, true);
+  await createAutoReceivableFromNfe(request.company.id, authorizedNote).catch(() => null);
+
+  return { note: authorizedNote, billing };
 }
 
 nfeRouter.get(
@@ -1779,8 +2074,16 @@ nfeRouter.get(
       }),
     ]);
 
+    const boletoSummaries = await getBoletoSummariesByNfeIds(
+      companyId,
+      data.map((note) => note.id),
+    );
+
     sendSuccess(response, {
-      data: data.map(toListItem),
+      data: data.map((note) => ({
+        ...toListItem(note),
+        boletoSummary: boletoSummaries.get(note.id) || null,
+      })),
       summary: buildSummary(summaryRows),
       pagination: {
         page,
@@ -1797,16 +2100,17 @@ nfeRouter.post(
   asyncHandler(async (request, response) => {
     const company = request.company;
     const payload = request.body || {};
+    const modelo = normalizeModelo(payload.modelo ?? payload.model);
     const serie = parseSmallInt(payload.serie ?? payload.series, 1);
     const ambiente = normalizeEnvironment(payload.ambiente ?? payload.environment) || environmentFromCompany(company);
     const defaultCfop = await prisma.cfop.findFirst({ where: { codigo: "5102", ativo: true } });
     const numero = await prisma.$transaction((tx) =>
       reserveNumber(tx, {
         companyId: company.id,
-        documentModel: "55",
+        documentModel: modelo,
         serie,
         environment: ambiente,
-        documentType: "NFE",
+        documentType: modelo === "65" ? "NFCE" : "NFE",
       }),
     );
 
@@ -1816,7 +2120,7 @@ nfeRouter.post(
         userId: request.user.id,
         status: "RASCUNHO",
         numero,
-        modelo: "55",
+        modelo,
         serie,
         naturezaOperacao: defaultCfop?.operationNature || defaultCfop?.descricao || "Venda de mercadoria",
         cfop: defaultCfop?.codigo || "5102",
@@ -1930,8 +2234,10 @@ nfeRouter.get(
       ),
       note,
     );
+    const auditorPre = await prevalidateXmlWithAuditor(unsignedXml, { model: String(note.modelo || "55"), nfeId: note.id });
+    const sanitizedXml = auditorPre.ok && auditorPre.result?.xml_corrigido ? auditorPre.result.xml_corrigido : unsignedXml;
     const signingMaterial = await loadCertificateSigningMaterial(request.company.id);
-    const xml = signNfeXml(unsignedXml, signingMaterial.privateKeyPem, signingMaterial.certificatePem);
+    const xml = signNfeXml(sanitizedXml, signingMaterial.privateKeyPem, signingMaterial.certificatePem);
     sendSuccess(response, {
       data: {
         xml,
@@ -2287,7 +2593,7 @@ nfeRouter.post(
       }
 
       return tx.nfeDocument.findFirst({
-        where: { id: note.id, companyId: request.company.id, deletedAt: null, modelo: "55" },
+        where: { id: note.id, companyId: request.company.id, deletedAt: null, modelo: { in: ["55", "65"] } },
         include: {
           totals: true,
           items: { where: { deletedAt: null }, orderBy: { itemNumber: "asc" } },
@@ -2356,11 +2662,28 @@ nfeRouter.post(
       throw error;
     }
 
+    const updatedItem = toListItem(result.updated);
+    const tpEmis = updatedItem.tpEmis || "1";
+    const contingencyMode =
+      tpEmis === "6"
+        ? "SVC-AN"
+        : tpEmis === "7"
+          ? "SVC-RS"
+          : tpEmis === "9"
+            ? "Offline NFC-e"
+            : null;
+    const selfHealing = result.selfHealing ?? (updatedItem.selfHealed ? { applied: true } : undefined);
+
     sendSuccess(response, {
-      data: toListItem(result.updated),
+      data: updatedItem,
       message: "Lote recebido pela SEFAZ. Processamento assíncrono iniciado.",
       protocol: result.protocol || undefined,
       accessKey: result.accessKey,
+      cStat: updatedItem.cStat,
+      xMotivo: updatedItem.xMotivo,
+      tpEmis,
+      contingencyMode,
+      ...(selfHealing ? { selfHealing } : {}),
       financial: {
         receivables: receivablesFromBilling(result.billing),
       },
@@ -2406,11 +2729,28 @@ nfeRouter.post(
       throw error;
     }
 
+    const updatedItem = toListItem(result.updated);
+    const tpEmis = updatedItem.tpEmis || "1";
+    const contingencyMode =
+      tpEmis === "6"
+        ? "SVC-AN"
+        : tpEmis === "7"
+          ? "SVC-RS"
+          : tpEmis === "9"
+            ? "Offline NFC-e"
+            : null;
+    const selfHealing = result.selfHealing ?? (updatedItem.selfHealed ? { applied: true } : undefined);
+
     sendSuccess(response, {
-      data: toListItem(result.updated),
+      data: updatedItem,
       message: "Lote recebido pela SEFAZ. Processamento assíncrono iniciado.",
       protocol: result.protocol || undefined,
       accessKey: result.accessKey,
+      cStat: updatedItem.cStat,
+      xMotivo: updatedItem.xMotivo,
+      tpEmis,
+      contingencyMode,
+      ...(selfHealing ? { selfHealing } : {}),
       financial: {
         receivables: receivablesFromBilling(result.billing),
       },
@@ -2631,10 +2971,10 @@ nfeRouter.post(
     const numero = await prisma.$transaction((tx) =>
       reserveNumber(tx, {
         companyId: request.company.id,
-        documentModel: "55",
+        documentModel: normalizeModelo(note.modelo),
         serie,
         environment: ambiente,
-        documentType: "NFE",
+        documentType: normalizeModelo(note.modelo) === "65" ? "NFCE" : "NFE",
       }),
     );
 
@@ -2644,7 +2984,7 @@ nfeRouter.post(
         userId: request.user.id,
         status: "RASCUNHO",
         numero,
-        modelo: "55",
+        modelo: normalizeModelo(note.modelo),
         serie,
         naturezaOperacao: note.naturezaOperacao,
         cfop: note.cfop,
@@ -2735,7 +3075,7 @@ nfeRouter.put(
   "/:nfeId",
   asyncHandler(async (request, response) => {
     const existing = await prisma.nfeDocument.findFirst({
-      where: { id: request.params.nfeId, companyId: request.company.id, deletedAt: null, modelo: "55" },
+      where: { id: request.params.nfeId, companyId: request.company.id, deletedAt: null, modelo: { in: ["55", "65"] } },
       include: { references: true },
     });
     if (!existing) throw new AppError("NF-e nao encontrada.", "NFE_NOT_FOUND", 404);
@@ -2936,11 +3276,110 @@ nfeRouter.delete(
   }),
 );
 
+nfeRouter.post(
+  "/:nfeId/cancel",
+  asyncHandler(async (request, response) => {
+    const note = await findNfeOrThrow(request.company.id, request.params.nfeId, true);
+    if (note.status === "CANCELADA") {
+      throw new AppError("Esta NF-e já está cancelada.", "NFE_ALREADY_CANCELED", 409);
+    }
+    const reason = String(
+      request.body?.reason || request.body?.justificativa || request.body?.motivo || "",
+    ).trim();
+    if (reason.length < 15) {
+      throw new AppError(
+        "O cancelamento exige justificativa com pelo menos 15 caracteres.",
+        "NFE_CANCEL_REASON_INVALID",
+        422,
+      );
+    }
+
+    const updated = await prisma.nfeDocument.update({
+      where: { id: note.id },
+      data: {
+        status: "CANCELADA",
+        justificativa: reason,
+        xMotivo: `Cancelada: ${reason}`.slice(0, 500),
+        logs: {
+          create: {
+            companyId: request.company.id,
+            userId: request.user.id,
+            action: "nfe.canceled",
+            details: { reason },
+          },
+        },
+      },
+      include: {
+        totals: true,
+        items: { where: { deletedAt: null }, orderBy: { itemNumber: "asc" } },
+        billing: { include: { installments: true } },
+      },
+    });
+
+    const finance = await handleNfeCanceledFinance(request.company.id, updated, reason);
+
+    sendSuccess(response, {
+      data: toListItem(updated),
+      finance,
+      message: finance.paidConflict
+        ? "NF-e cancelada. Atenção: existe boleto/recebível já pago — alerta criado para estorno manual."
+        : "NF-e cancelada e títulos em aberto cancelados automaticamente.",
+    });
+  }),
+);
+
+nfeRouter.post(
+  "/:nfeId/cce",
+  asyncHandler(async (request, response) => {
+    const note = await findNfeOrThrow(request.company.id, request.params.nfeId, true);
+    if (note.status !== "AUTORIZADA") {
+      throw new AppError("Somente NF-e autorizada pode receber Carta de Correção.", "NFE_NOT_AUTHORIZED", 409);
+    }
+    const correctionText = String(
+      request.body?.correctionText || request.body?.xCorrecao || request.body?.texto || "",
+    ).trim();
+    if (correctionText.length < 15) {
+      throw new AppError(
+        "A Carta de Correção exige texto com pelo menos 15 caracteres.",
+        "NFE_CCE_TEXT_INVALID",
+        422,
+      );
+    }
+
+    const newAmountRaw = request.body?.newAmount ?? request.body?.novoValor ?? null;
+    const newAmount = newAmountRaw != null && newAmountRaw !== "" ? Number(newAmountRaw) : null;
+
+    await prisma.nfeLog.create({
+      data: {
+        nfeDocumentId: note.id,
+        companyId: request.company.id,
+        userId: request.user.id,
+        action: "nfe.cce",
+        details: {
+          correctionText,
+          newAmount: Number.isFinite(newAmount) && newAmount > 0 ? newAmount : null,
+        },
+      },
+    });
+
+    let finance = null;
+    if (Number.isFinite(newAmount) && newAmount > 0) {
+      finance = await handleNfeCceValueChange(request.company.id, note, newAmount, correctionText);
+    }
+
+    sendSuccess(response, {
+      data: toListItem(note),
+      finance,
+      message: "Carta de Correção (CC-e) registrada com sucesso.",
+    });
+  }),
+);
+
 nfeRouter.get(
   "/:nfeId",
   asyncHandler(async (request, response) => {
     const note = await prisma.nfeDocument.findFirst({
-      where: { id: request.params.nfeId, companyId: request.company.id, deletedAt: null, modelo: "55" },
+      where: { id: request.params.nfeId, companyId: request.company.id, deletedAt: null, modelo: { in: ["55", "65"] } },
       include: {
         totals: true,
         items: { where: { deletedAt: null }, orderBy: { itemNumber: "asc" } },
@@ -2960,7 +3399,28 @@ nfeRouter.get(
       },
     });
     if (!note) throw new AppError("NF-e nao encontrada.", "NFE_NOT_FOUND", 404);
-    sendSuccess(response, { data: { ...note, emitente: await loadCompanyEmitter(request.company.id) } });
+    const [emitente, boletoSummaries, linkedReceivables, linkedBoletos] = await Promise.all([
+      loadCompanyEmitter(request.company.id),
+      getBoletoSummariesByNfeIds(request.company.id, [note.id]),
+      prisma.receivable.findMany({
+        where: { companyId: request.company.id, nfeDocumentId: note.id },
+        include: { boleto: true },
+        orderBy: { dueDate: "asc" },
+      }),
+      prisma.boleto.findMany({
+        where: { companyId: request.company.id, nfeDocumentId: note.id },
+        orderBy: [{ installmentNumber: "asc" }, { createdAt: "desc" }],
+      }),
+    ]);
+    sendSuccess(response, {
+      data: {
+        ...note,
+        emitente,
+        boletoSummary: boletoSummaries.get(note.id) || null,
+        receivables: linkedReceivables.map((r) => serializeReceivableRich(r)),
+        boletos: linkedBoletos.map((b) => serializeBoletoBasic(b)),
+      },
+    });
   }),
 );
 

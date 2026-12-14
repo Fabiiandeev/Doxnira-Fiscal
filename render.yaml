@@ -1,0 +1,71 @@
+databases:
+  - name: doxnira-fiscal-db
+    databaseName: doxnira_fiscal
+    user: doxnira_app
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+
+services:
+  - type: keyvalue
+    name: doxnira-fiscal-redis
+    plan: free
+    ipAllowList: []
+
+  - type: web
+    name: doxnira-fiscal-api
+    runtime: node
+    rootDir: apps/api-js
+    plan: starter
+    healthCheckPath: /api/health
+    buildCommand: npm install --include=dev && npm run prisma:generate
+    startCommand: npm run prisma:deploy && npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22.15.0"
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3333"
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_URL
+        fromDatabase:
+          name: doxnira-fiscal-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: doxnira-fiscal-redis
+          property: connectionString
+      - key: CORS_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: CERT_ENCRYPTION_KEY
+        generateValue: true
+      - key: UPLOAD_MAX_SIZE_MB
+        value: "10"
+      - key: SEFAZ_INTEGRATION_ENABLED
+        value: "false"
+      - key: SEFAZ_MANIFESTATION_ENABLED
+        value: "false"
+      - key: CTE_INTEGRATION_ENABLED
+        value: "false"
+      - key: ALLOW_PRODUCTION_SEFAZ
+        value: "false"
+      - key: SEFAZ_ENVIRONMENT
+        value: homologation
+      - key: SEFAZ_DIST_DFE_PROD_URL
+        value: https://www1.nfe.fazenda.gov.br/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx
+      - key: SEFAZ_DIST_DFE_HOM_URL
+        value: https://hom1.nfe.fazenda.gov.br/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx
+      - key: SEFAZ_EVENT_PROD_URL
+        value: https://www.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx
+      - key: SEFAZ_EVENT_HOM_URL
+        value: https://hom1.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx
+      - key: CTE_DIST_DFE_PROD_URL
+        value: ""
+      - key: CTE_DIST_DFE_HOM_URL
+        value: ""

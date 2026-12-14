@@ -72,9 +72,12 @@ export async function listNfe(input: {
   return apiFetch(`/companies/${companyId}/nfe?${params}`);
 }
 
-export async function createNfeDraft(): Promise<NfeActionResponse> {
+export async function createNfeDraft(modelo: "55" | "65" = "55"): Promise<NfeActionResponse> {
   const companyId = getActiveCompanyId();
-  return apiFetch(`/companies/${companyId}/nfe`, { method: "POST" });
+  return apiFetch(`/companies/${companyId}/nfe`, {
+    method: "POST",
+    body: JSON.stringify({ modelo }),
+  });
 }
 
 export async function getNfe(nfeId: string): Promise<NfeDetailResponse> {

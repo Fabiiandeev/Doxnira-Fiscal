@@ -22,6 +22,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -78,6 +79,18 @@ const statusMeta: Record<NfeStatus, { label: string; variant: "neutral" | "warni
   CANCELADA: { label: "Cancelada", variant: "dark" },
   DENEGADA: { label: "Denegada", variant: "danger" },
   INUTILIZADA: { label: "Inutilizada", variant: "dark" },
+};
+
+const boletoStatusMeta: Record<string, { label: string; variant: "neutral" | "warning" | "danger" | "success" | "info" | "dark" | "lime" }> = {
+  AGUARDANDO_EMISSAO: { label: "Aguardando", variant: "neutral" },
+  EMITIDO: { label: "Emitido", variant: "info" },
+  ENVIADO: { label: "Enviado", variant: "info" },
+  VISUALIZADO: { label: "Visualizado", variant: "lime" },
+  VENCIDO: { label: "Vencido", variant: "danger" },
+  PAGO: { label: "Pago", variant: "warning" },
+  LIQUIDADO: { label: "Liquidado", variant: "success" },
+  CANCELADO: { label: "Cancelado", variant: "dark" },
+  FALHA_NA_EMISSAO: { label: "Falha", variant: "danger" },
 };
 
 const lockedStatuses = new Set<NfeStatus>(["AUTORIZADA", "CANCELADA", "DENEGADA", "INUTILIZADA"]);
@@ -157,6 +170,7 @@ export function NfeListView({ initialProductId }: { initialProductId?: string })
       return;
     }
     const rows = response.data.map((note) => [
+      note.modelo === "65" ? "65 - NFC-e" : "55 - NF-e",
       note.number || "",
       note.series || "",
       note.customerName || "",
@@ -169,7 +183,7 @@ export function NfeListView({ initialProductId }: { initialProductId?: string })
       note.updatedAt || "",
     ]);
     const csv = [
-      ["numero", "serie", "cliente", "documento", "emissao", "valor", "status", "ambiente", "protocolo", "ultima_atualizacao"],
+      ["modelo", "numero", "serie", "cliente", "documento", "emissao", "valor", "status", "ambiente", "protocolo", "ultima_atualizacao"],
       ...rows,
     ]
       .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(";"))
@@ -481,6 +495,7 @@ function NfeTable({
   onChanged: () => void;
 }) {
   const headers = [
+    ["modelo", "Modelo"],
     ["number", "Número / Série"],
     ["customer", "Cliente"],
     ["emissionDate", "Emissão"],
@@ -509,16 +524,43 @@ function NfeTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {data.map((note) => (
+            {data.map((note) => {
+              const isNfce = String(note.modelo || "55") === "65";
+              const isContingency = ["6", "7", "9"].includes(String(note.tpEmis || ""));
+              return (
               <tr key={note.id} className="bg-white transition hover:bg-muted/30">
-                <td className="px-4 py-3"><p className="font-mono text-sm font-bold">{note.number ? String(note.number).padStart(9, "0") : "—"} / {note.series || "—"}</p><p className="mt-1 text-[10px] text-subtle">Modelo 55</p></td>
+                <td className="px-4 py-3 whitespace-nowrap">
+                  <Badge variant={isNfce ? "info" : "dark"}>
+                    {isNfce ? "65 - NFC-e" : "55 - NF-e"}
+                  </Badge>
+                </td>
+                <td className="px-4 py-3">
+                  <p className="font-mono text-sm font-bold">{note.number ? String(note.number).padStart(9, "0") : "—"} / {note.series || "—"}</p>
+                  <p className="mt-1 text-[10px] text-subtle">{isNfce ? "Modelo 65 (NFC-e)" : "Modelo 55 (NF-e)"}</p>
+                </td>
                 <td className="max-w-[220px] px-4 py-3">
-                  <p className="truncate text-sm font-bold text-ink">{note.customerName || "Destinatário não informado"}</p>
+                  <p className="truncate text-sm font-bold text-ink">{note.customerName || (isNfce ? "Consumidor final" : "Destinatário não informado")}</p>
                   <p className="mt-1 font-mono text-[10px] text-subtle">{formatDocument(note.customerDocument)}</p>
                 </td>
                 <td className="px-4 py-3 text-sm">{note.emissionDate ? formatDate(note.emissionDate, true) : "—"}</td>
                 <td className="px-4 py-3 text-sm font-bold">{formatCurrency(Number(note.value || 0))}</td>
-                <td className="px-4 py-3"><NfeStatusBadge status={note.status} /></td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-col items-start gap-1">
+                    <NfeStatusBadge status={note.status} isContingency={isContingency} />
+                    {note.boletoSummary && (
+                      <Link
+                        href="/boletos"
+                        className="inline-flex items-center gap-1 text-[10px] font-bold hover:underline"
+                        title={`Boleto vinculado (${note.boletoSummary.count} parcela(s))`}
+                      >
+                        <Badge variant={boletoStatusMeta[note.boletoSummary.status]?.variant || "info"}>
+                          Boleto: {boletoStatusMeta[note.boletoSummary.status]?.label || note.boletoSummary.status}
+                          {note.boletoSummary.count > 1 ? ` (${note.boletoSummary.count}x)` : ""}
+                        </Badge>
+                      </Link>
+                    )}
+                  </div>
+                </td>
                 <td className="px-4 py-3 text-sm">{environmentLabel(note.environment)}</td>
                 <td className="px-4 py-3 font-mono text-xs">{note.protocol || "—"}</td>
                 <td className="px-4 py-3 text-sm">{formatDate(note.updatedAt, true)}</td>
@@ -526,7 +568,8 @@ function NfeTable({
                   <NfeRowActions note={note} onDelete={onDelete} onChanged={onChanged} />
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -544,7 +587,10 @@ function NfeTable({
   );
 }
 
-function NfeStatusBadge({ status }: { status: NfeStatus }) {
+function NfeStatusBadge({ status, isContingency = false }: { status: NfeStatus; isContingency?: boolean }) {
+  if (isContingency && status !== "AUTORIZADA" && status !== "CANCELADA" && status !== "DENEGADA") {
+    return <Badge className="border-purple-300 bg-purple-100 text-purple-800">Contingência</Badge>;
+  }
   const meta = statusMeta[status] || { label: status, variant: "neutral" as const };
   return <Badge variant={meta.variant}>{meta.label}</Badge>;
 }

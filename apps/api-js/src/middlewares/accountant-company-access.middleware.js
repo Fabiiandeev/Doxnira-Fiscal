@@ -33,9 +33,10 @@ export const requireAccountantCompanyAccess = asyncHandler(async (request, _resp
         officeId: membership.officeId,
         companyId,
         status: "ACTIVE",
+        revokedAt: null,
         OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
       },
-      select: { id: true },
+      select: { id: true, status: true, permissions: true, revokedAt: true },
     }),
     prisma.accountantUserCompanyAccess.findFirst({
       where: { membershipId: membership.id, companyId, revokedAt: null },
@@ -55,7 +56,7 @@ export const requireAccountantCompanyAccess = asyncHandler(async (request, _resp
   }
 
   request.company = company;
-  request.accountantContext = { office: membership.office, membership, access };
+  request.accountantContext = { office: membership.office, membership, access, link };
   next();
 });
 

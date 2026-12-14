@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import Link from "next/link";
 import {
   Bot,
   BookOpen,
@@ -164,7 +165,7 @@ export function FiscalAiView() {
 
   const handleApplySuggestions = async (suggestionIds: string[]) => {
     const result = await applyAISuggestions(suggestionIds);
-    notify({ title: `${result.success} correcoes aplicadas`, tone: "success" });
+    notify({ title: `${result.success} correções aplicadas`, tone: "success" });
   };
 
   const handleSendToAccountant = (suggestionIds: string[]) => {
@@ -180,7 +181,7 @@ export function FiscalAiView() {
     } else if (action.action === "apply_all" || action.action === "apply_selected") {
       await handleApplySuggestions(applicable);
     } else {
-      notify({ title: action.label, description: "Acao registrada" });
+      notify({ title: action.label, description: "Ação registrada" });
     }
   };
 
@@ -213,7 +214,7 @@ export function FiscalAiView() {
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-2xl font-extrabold">Chat Fiscal</h1>
-              <p className="text-sm text-subtle">Motor de decisao fiscal - Pergunte, receba sugestoes com regra, confianca e acao</p>
+              <p className="text-sm text-subtle">Motor de decisão fiscal — Pergunte, receba sugestões com regra, confiança e ação</p>
             </div>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={() => setSidePanelOpen(!sidePanelOpen)} className="hidden lg:flex">
@@ -231,9 +232,9 @@ export function FiscalAiView() {
             {activeConversation && activeConversation.messages.length === 0 && (
               <div className="flex flex-col items-center justify-center h-full text-center py-12">
                 <Bot className="h-16 w-16 text-lime-500 mb-4" />
-                <h2 className="text-xl font-bold text-ink mb-2">Ola! Sou a FiscalAI</h2>
+                <h2 className="text-xl font-bold text-ink mb-2">Olá! Sou a FiscalAI</h2>
                 <p className="text-sm text-subtle max-w-md mb-6">
-                  Posso analisar notas, corrigir cadastros, orientar sobre impostos e ajudar no fechamento fiscal. Pergunte algo ou use uma sugestao rapida:
+                  Posso analisar notas, corrigir cadastros, orientar sobre impostos e ajudar no fechamento fiscal. Pergunte algo ou use uma sugestão rápida:
                 </p>
                 <div className="flex flex-wrap gap-2 justify-center max-w-lg">
                   {quickQuestions.map(q => (
@@ -330,7 +331,7 @@ export function FiscalAiView() {
             <Tabs defaultValue="history">
               <TabsList className="w-full">
                 <TabsTrigger value="history" className="flex-1 text-xs">
-                  <Clock className="h-3 w-3" /> Historico
+                  <Clock className="h-3 w-3" /> Histórico
                 </TabsTrigger>
                 <TabsTrigger value="favorites" className="flex-1 text-xs">
                   <Heart className="h-3 w-3" /> Favoritos
@@ -395,7 +396,7 @@ export function FiscalAiView() {
 
               <TabsContent value="prompts">
                 <div className="space-y-2 mt-2">
-                  <p className="text-xs font-bold text-subtle uppercase">Sugestoes rapidas</p>
+                  <p className="text-xs font-bold text-subtle uppercase">Sugestões rápidas</p>
                   {quickQuestions.map(q => (
                     <button
                       key={q}
@@ -418,7 +419,7 @@ export function FiscalAiView() {
             <div className="space-y-2 text-xs text-subtle">
               <p className="flex items-center gap-2"><Sparkles className="h-3 w-3 text-lime-500" /> Respostas baseadas em regras fiscais</p>
               <p className="flex items-center gap-2"><BookOpen className="h-3 w-3 text-blue-500" /> Fontes: MOC, SPED, ICP-Brasil, LC 116</p>
-              <p className="flex items-center gap-2"><Play className="h-3 w-3 text-purple-500" /> Acoes diretas: corrigir, enviar, confirmar</p>
+              <p className="flex items-center gap-2"><Play className="h-3 w-3 text-purple-500" /> Ações diretas: corrigir, enviar, confirmar</p>
             </div>
           </Card>
         </div>
@@ -439,7 +440,7 @@ function StructuredResponse({
       <div className="flex items-center gap-2">
         <Sparkles className="h-4 w-4 text-lime-500" />
         <span className="text-sm font-bold">Resposta da FiscalAI</span>
-        <Badge variant="outline">Confianca: {Math.round(response.confidence * 100)}%</Badge>
+        <Badge variant="outline">Confiança: {Math.round(response.confidence * 100)}%</Badge>
       </div>
 
       <p className="text-sm text-ink">{response.answer}</p>
@@ -455,7 +456,7 @@ function StructuredResponse({
 
       {response.suggestions.length > 0 && (
         <div className="space-y-2 mt-3 border-t border-line pt-3">
-          <p className="text-xs font-bold text-subtle uppercase">Sugestoes ({response.suggestions.length})</p>
+          <p className="text-xs font-bold text-subtle uppercase">Sugestões ({response.suggestions.length})</p>
           {response.suggestions.map(s => (
             <SuggestionItem key={s.id} suggestion={s} />
           ))}
@@ -464,16 +465,24 @@ function StructuredResponse({
 
       {response.actions.length > 0 && (
         <div className="flex flex-wrap gap-2 mt-3 border-t border-line pt-3">
-          {response.actions.map(a => (
-            <Button
-              key={a.action + a.type}
-              variant={ACTION_VARIANTS[a.action] ?? "outline"}
-              size="sm"
-              onClick={() => onAction(a, response.suggestions)}
-            >
-              {a.label} ({a.count})
-            </Button>
-          ))}
+          {response.actions.map((a, idx) =>
+            a.href ? (
+              <Link key={`${a.label}-${idx}`} href={a.href}>
+                <Button variant="lime" size="sm">
+                  {a.label}
+                </Button>
+              </Link>
+            ) : (
+              <Button
+                key={`${a.action}-${a.type}-${idx}`}
+                variant={ACTION_VARIANTS[a.action] ?? "outline"}
+                size="sm"
+                onClick={() => onAction(a, response.suggestions)}
+              >
+                {a.label} ({a.count})
+              </Button>
+            ),
+          )}
         </div>
       )}
     </div>

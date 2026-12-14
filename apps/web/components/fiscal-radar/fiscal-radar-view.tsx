@@ -41,9 +41,9 @@ const RISK_COLORS: Record<RiskLevel, string> = {
 };
 
 const RISK_LABELS: Record<RiskLevel, string> = {
-  CRITICAL: "Critico",
+  CRITICAL: "Crítico",
   HIGH: "Alto",
-  MEDIUM: "Medio",
+  MEDIUM: "Médio",
   LOW: "Baixo",
 };
 
@@ -136,7 +136,7 @@ export function FiscalRadarView() {
 
   const handleApplyAI = async (alertId: string) => {
     await applyAISuggestion(alertId);
-    notify({ title: "Sugestao da IA aplicada", tone: "success" });
+    notify({ title: "Sugestão da IA aplicada", tone: "success" });
     await loadData();
   };
 
@@ -148,7 +148,7 @@ export function FiscalRadarView() {
 
   const handleRequestClient = async (alertId: string) => {
     await requestClient(alertId);
-    notify({ title: "Solicitacao enviada ao cliente", tone: "success" });
+    notify({ title: "Solicitação enviada ao cliente", tone: "success" });
     await loadData();
   };
 
@@ -196,7 +196,7 @@ export function FiscalRadarView() {
           <div className="flex items-center gap-3">
             <XCircle className="h-7 w-7 text-red-500" />
             <div>
-              <p className="text-xs text-subtle">Criticos</p>
+              <p className="text-xs text-subtle">Críticos</p>
               <p className="text-2xl font-extrabold text-red-600">{criticalCount}</p>
             </div>
           </div>
@@ -214,7 +214,7 @@ export function FiscalRadarView() {
           <div className="flex items-center gap-3">
             <AlertTriangle className="h-7 w-7 text-yellow-500" />
             <div>
-              <p className="text-xs text-subtle">Medios</p>
+              <p className="text-xs text-subtle">Médios</p>
               <p className="text-2xl font-extrabold text-yellow-600">{mediumCount}</p>
             </div>
           </div>
@@ -279,9 +279,9 @@ export function FiscalRadarView() {
                     onChange={e => setFilters(f => ({ ...f, riskLevel: e.target.value }))}
                   >
                     <option value="">Todas</option>
-                    <option value="CRITICAL">Critico</option>
+                    <option value="CRITICAL">Crítico</option>
                     <option value="HIGH">Alto</option>
-                    <option value="MEDIUM">Medio</option>
+                    <option value="MEDIUM">Médio</option>
                     <option value="LOW">Baixo</option>
                   </select>
                 </div>
@@ -301,7 +301,7 @@ export function FiscalRadarView() {
                   <Input
                     value={filters.search}
                     onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
-                    placeholder="Titulo ou descricao..."
+                    placeholder="Título ou descrição..."
                   />
                 </div>
               </div>
@@ -425,7 +425,9 @@ function ActionButton({ action, onAction }: { action: FiscalRadarAction; onActio
     REQUEST_CLIENT: { label: "Solicitar cliente", variant: "outline" },
     SEND_TO_ACCOUNTANT: { label: "Enviar contador", variant: "outline" },
   };
-  const { label, variant } = config[action];
+  const entry = config[action];
+  if (!entry) return null;
+  const { label, variant } = entry;
   return (
     <Button variant={variant} size="sm" onClick={onAction}>
       {label}

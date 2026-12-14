@@ -2,19 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Download,
-  Edit,
-  Eye,
   FileText,
   Loader2,
   Plus,
+  Receipt,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Sparkles,
-  Trash2,
   Upload,
   Zap,
 } from "lucide-react";
@@ -25,11 +25,15 @@ import { notify } from "@/components/toast-viewport";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { TabelaAcoes } from "@/components/ui/tabela-acoes";
+import { ApiError } from "@/lib/api";
 import {
   autoFixClient,
   deleteClient,
   listClients,
+  updateClient,
   validateSavedClient,
 } from "@/lib/services/cliente-service";
 import type { IntelligentClient } from "@/lib/client-types";
@@ -49,6 +53,9 @@ function clientDocument(client: IntelligentClient) {
 
 function fiscalStatus(client: IntelligentClient) {
   const situation = String(client.situacaoCadastral || "").toUpperCase();
+  if (situation === "INATIVA" || situation === "INATIVO") {
+    return { label: "Inativo", tone: "neutral" as const, key: "blocked" };
+  }
   const blocked = ["BAIXADA", "SUSPENSA", "NULA", "INAPTA"].some((status) => situation.includes(status));
   if (blocked) return { label: "Bloqueado", tone: "danger" as const, key: "blocked" };
   const missingRequired = client.tipoPessoa === "PJ"
@@ -79,6 +86,7 @@ function pendingCount(client: IntelligentClient) {
 }
 
 export function ClientsView() {
+  const router = useRouter();
   const { confirm } = useConfirmDialog();
   const [clients, setClients] = useState<IntelligentClient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -92,6 +100,13 @@ export function ClientsView() {
   const [taxpayerFilter, setTaxpayerFilter] = useState("all");
   const [pendingFilter, setPendingFilter] = useState("all");
   const [actionId, setActionId] = useState<string | null>(null);
+  const [sendModalClient, setSendModalClient] = useState<IntelligentClient | null>(null);
+  const [sendModalMode, setSendModalMode] = useState<"nota" | "boleto">("nota");
+  const [linkedDeleteTarget, setLinkedDeleteTarget] = useState<{
+    client: IntelligentClient;
+    message: string;
+  } | null>(null);
+  const [inactivatingLinked, setInactivatingLinked] = useState(false);
 
   const fetchClients = useCallback(async (q?: string) => {
     try {
@@ -190,27 +205,96 @@ export function ClientsView() {
     }
   }
 
+  function handleExportCsv() {
+    if (filteredClients.length === 0) {
+      notify({ title: "Nenhum cliente para exportar", tone: "info" });
+      return;
+    }
+    const headers = ["Tipo", "Nome/Razão Social", "CPF/CNPJ", "E-mail", "Telefone", "Cidade", "UF", "IE", "Status Fiscal"];
+    const rows = filteredClients.map((c) => [
+      c.tipoPessoa,
+      clientName(c),
+      clientDocument(c),
+      c.email || "",
+      c.telefone || "",
+      c.municipio || "",
+      c.uf || "",
+      c.inscricaoEstadual || "",
+      fiscalStatus(c).label,
+    ]);
+    const csv = [headers, ...rows]
+      .map((row) => row.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(";"))
+      .join("\n");
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "clientes.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+    notify({ title: "Exportação gerada", description: `${filteredClients.length} cliente(s) exportado(s).`, tone: "success" });
+  }
+
   async function handleDelete(client: IntelligentClient) {
     const confirmed = await confirm({
-      title: "Inativar cliente",
-      description: `Confirma remover ${clientName(client)} do cadastro ativo? Esta ação não apaga documentos fiscais já importados.`,
-      confirmLabel: "Inativar",
+      title: "Excluir cliente",
+      description: `Tem certeza que deseja excluir este cliente (${clientName(client)})?`,
+      confirmLabel: "Excluir",
       tone: "danger",
     });
     if (!confirmed) return;
     setActionId(client.id);
     try {
       await deleteClient(client.id);
-      notify({ title: "Cliente inativado", tone: "success" });
+      notify({ title: "Cliente excluído com sucesso", tone: "success" });
       await fetchClients(search.trim() || undefined);
     } catch (error) {
-      notify({ title: "Erro ao inativar cliente", description: error instanceof Error ? error.message : undefined, tone: "error" });
+      if (
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.code === "CLIENT_HAS_LINKED_RECORDS"
+      ) {
+        setLinkedDeleteTarget({
+          client,
+          message:
+            error.message ||
+            "Cliente possui notas/boletos vinculados e não pode ser excluído. Deseja inativar?",
+        });
+      } else {
+        notify({
+          title: "Erro ao excluir cliente",
+          description: error instanceof Error ? error.message : undefined,
+          tone: "error",
+        });
+      }
     } finally {
       setActionId(null);
     }
   }
 
-  const selectClass = "h-10 rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink outline-none";
+  async function handleInactivateLinkedClient() {
+    if (!linkedDeleteTarget) return;
+    setInactivatingLinked(true);
+    try {
+      await updateClient(linkedDeleteTarget.client.id, { situacaoCadastral: "INATIVA" });
+      notify({
+        title: "Cliente inativado",
+        description: `${clientName(linkedDeleteTarget.client)} foi marcado como inativo.`,
+        tone: "success",
+      });
+      setLinkedDeleteTarget(null);
+      await fetchClients(search.trim() || undefined);
+    } catch (error) {
+      notify({
+        title: "Erro ao inativar cliente",
+        description: error instanceof Error ? error.message : undefined,
+        tone: "error",
+      });
+    } finally {
+      setInactivatingLinked(false);
+    }
+  }
+
+  const selectClass = "h-10 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink outline-none";
 
   if (loading && clients.length === 0) {
     return (
@@ -236,7 +320,7 @@ export function ClientsView() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 max-w-full space-y-5">
       <PageHeader
         eyebrow="Cadastros"
         title="Clientes"
@@ -247,11 +331,11 @@ export function ClientsView() {
             <Button variant="outline" onClick={() => fetchClients(search.trim() || undefined)}>
               <RefreshCw className="h-4 w-4" /> Atualizar
             </Button>
-            <Button variant="outline" onClick={() => notify({ title: "Importação em preparação", description: "Use XML fiscal ou cadastro manual por enquanto." })}>
-              <Upload className="h-4 w-4" /> Importar
+            <Button variant="outline" onClick={() => router.push("/xml-center")}>
+              <Upload className="h-4 w-4" /> Importar XML
             </Button>
-            <Button variant="outline" onClick={() => notify({ title: "Exportação em preparação", description: "A exportação será conectada aos relatórios fiscais." })}>
-              <Download className="h-4 w-4" /> Exportar
+            <Button variant="outline" onClick={handleExportCsv}>
+              <Download className="h-4 w-4" /> Exportar CSV
             </Button>
             <Button asChild variant="lime">
               <Link href="/customers/new"><Plus className="h-4 w-4" /> Novo cliente</Link>
@@ -276,8 +360,8 @@ export function ClientsView() {
       </div>
 
       <Card className="p-4">
-        <div className="grid gap-3 xl:grid-cols-[minmax(260px,1fr)_repeat(6,auto)]">
-          <div className="relative">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[minmax(260px,1fr)_repeat(6,auto)]">
+          <div className="relative min-w-0 sm:col-span-2 lg:col-span-4 xl:col-span-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
             <Input
               value={search}
@@ -360,7 +444,7 @@ export function ClientsView() {
                   <th className="px-4 py-3 text-left">Status fiscal</th>
                   <th className="px-4 py-3 text-center">Pendências</th>
                   <th className="px-4 py-3 text-left">Última atualização</th>
-                  <th className="px-4 py-3 text-center">Ações</th>
+                  <th className="w-12 shrink-0 px-3 py-3 text-right sm:w-[168px] sm:px-4">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -387,22 +471,47 @@ export function ClientsView() {
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-sm text-subtle">{new Date(client.updatedAt).toLocaleString("pt-BR")}</td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex flex-wrap items-center justify-center gap-1">
-                          <Button asChild variant="ghost" size="icon" title="Ver detalhes"><Link href={`/customers/${client.id}`}><Eye className="h-4 w-4" /></Link></Button>
-                          <Button asChild variant="ghost" size="icon" title="Editar"><Link href={`/customers/${client.id}/edit`}><Edit className="h-4 w-4" /></Link></Button>
-                          <Button variant="ghost" size="icon" title="Validar" onClick={() => handleValidate(client)} disabled={busy}>
-                            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-                          </Button>
-                          <Button variant="ghost" size="icon" title="Corrigir pendências" onClick={() => handleAutoFix(client)} disabled={busy}>
-                            <Sparkles className="h-4 w-4" />
-                          </Button>
-                          <Button asChild variant="ghost" size="icon" title="Ver documentos"><Link href={`/customers/${client.id}/documents`}><FileText className="h-4 w-4" /></Link></Button>
-                          <Button asChild variant="ghost" size="icon" title="Emitir nota"><Link href={`/emitir-nota?customerId=${client.id}`}><Zap className="h-4 w-4" /></Link></Button>
-                          <Button variant="ghost" size="icon" title="Inativar" onClick={() => handleDelete(client)} disabled={busy}>
-                            <Trash2 className="h-4 w-4 text-red-500" />
-                          </Button>
-                        </div>
+                      <td className="w-12 shrink-0 px-3 py-3.5 sm:w-[168px] sm:px-4">
+                        <TabelaAcoes
+                          viewHref={`/customers/${client.id}`}
+                          editHref={`/customers/${client.id}/edit`}
+                          onDelete={() => handleDelete(client)}
+                          deleteTitle="Excluir cliente"
+                          loading={busy}
+                          extraActions={[
+                            {
+                              label: "Validar cadastro",
+                              icon: ShieldCheck,
+                              onClick: () => handleValidate(client),
+                            },
+                            {
+                              label: "Corrigir dados",
+                              icon: Sparkles,
+                              onClick: () => handleAutoFix(client),
+                            },
+                            {
+                              label: "Enviar Nota (NF-e / NFS-e)",
+                              icon: Send,
+                              onClick: () => {
+                                setSendModalMode("nota");
+                                setSendModalClient(client);
+                              },
+                            },
+                            {
+                              label: "Enviar Boleto",
+                              icon: Receipt,
+                              onClick: () => {
+                                setSendModalMode("boleto");
+                                setSendModalClient(client);
+                              },
+                            },
+                            {
+                              label: "Ver documentos",
+                              icon: FileText,
+                              href: `/customers/${client.id}/documents`,
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                   );
@@ -415,6 +524,114 @@ export function ClientsView() {
           </div>
         </Card>
       )}
+
+      <Dialog open={Boolean(sendModalClient)} onOpenChange={(open) => !open && setSendModalClient(null)}>
+        <DialogContent>
+          <DialogTitle>
+            {sendModalMode === "boleto" ? "Enviar / Gerenciar Boleto" : "Emitir e Enviar Nota Fiscal"}
+          </DialogTitle>
+          <DialogDescription>
+            Cliente selecionado: <strong className="text-ink">{sendModalClient ? clientName(sendModalClient) : ""}</strong> ({sendModalClient ? clientDocument(sendModalClient) : ""}).
+          </DialogDescription>
+          <div className="mt-4 space-y-2.5">
+            {sendModalMode === "nota" ? (
+              <>
+                <Button
+                  variant="lime"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/emitir-nota?customerId=${encodeURIComponent(id)}`);
+                  }}
+                >
+                  <Zap className="h-4 w-4" /> Emitir NF-e / NFC-e para este cliente
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/nfse-national?customerId=${encodeURIComponent(id)}`);
+                  }}
+                >
+                  <FileText className="h-4 w-4" /> Emitir NFS-e para este cliente
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/customers/${encodeURIComponent(id)}/documents`);
+                  }}
+                >
+                  <Send className="h-4 w-4" /> Ver notas fiscais já emitidas
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="lime"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/boletos?customerId=${encodeURIComponent(id)}`);
+                  }}
+                >
+                  <Receipt className="h-4 w-4" /> Abrir Central de Boletos do cliente
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    const id = sendModalClient?.id;
+                    setSendModalClient(null);
+                    if (id) router.push(`/emitir-nota?customerId=${encodeURIComponent(id)}`);
+                  }}
+                >
+                  <Zap className="h-4 w-4" /> Emitir NF-e com boleto vinculado
+                </Button>
+              </>
+            )}
+          </div>
+          <div className="mt-5 flex justify-end">
+            <Button variant="ghost" onClick={() => setSendModalClient(null)}>Fechar</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(linkedDeleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !inactivatingLinked) setLinkedDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>Não é possível excluir o cliente</DialogTitle>
+          <DialogDescription>
+            {linkedDeleteTarget?.message}
+          </DialogDescription>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={inactivatingLinked}
+              onClick={() => setLinkedDeleteTarget(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              disabled={inactivatingLinked}
+              onClick={handleInactivateLinkedClient}
+            >
+              {inactivatingLinked ? "Inativando..." : "Inativar cliente"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

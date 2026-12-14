@@ -5,18 +5,21 @@ import {
   Activity,
   AlertTriangle,
   BarChart2,
+  Barcode,
   Bell,
   BookOpen,
   Brain,
   Building2,
   Calculator,
   CalendarDays,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   CircleDollarSign,
   ClipboardCheck,
   ClipboardList,
   CreditCard,
+  Factory,
   FileBarChart,
   FileClock,
   FileKey2,
@@ -25,10 +28,12 @@ import {
   FolderSync,
   Handshake,
   Inbox,
+  Layers,
   LayoutDashboard,
   ListChecks,
   Menu,
   Package,
+  QrCode,
   RefreshCw,
   Search,
   Send,
@@ -58,6 +63,7 @@ import { getBrowserLocalStorage } from "@/lib/browser-storage";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import type { AuthUser } from "@/lib/services/auth-service";
 import type { Company } from "@/lib/services/company-service";
+import { listAlerts, updateAlert } from "@/lib/services/alert-service";
 import { getSyncReadiness, requestSync } from "@/lib/services/sync-service";
 import { cn, maskCnpj } from "@/lib/utils";
 
@@ -128,6 +134,7 @@ const navGroups: NavGroup[] = [
     icon: FileText,
     items: [
       { label: "Emitir NF-e", href: "/emitir-nota", icon: FileOutput },
+      { label: "Boletos", href: "/boletos", icon: Barcode },
       { label: "NF-e Entrada", href: "/documents/incoming", icon: Truck },
       { label: "NFC-e", href: "/nfce", icon: CreditCard },
       { label: "NFS-e", href: "/nfse-national", icon: BookOpen },
@@ -162,11 +169,48 @@ const navGroups: NavGroup[] = [
     label: "Marketplaces",
     icon: FolderSync,
     items: [
+      { label: "Canais Fábrica (5 Canais)", href: "/marketplaces", icon: Layers },
+      { label: "Pedidos Marketplace", href: "/marketplaces/pedidos", icon: ClipboardList },
+      { label: "NF-e em Lote", href: "/marketplaces/nota-lote", icon: FileOutput },
+      { label: "Devoluções", href: "/marketplaces/devolucoes", icon: RefreshCw },
       { label: "Mercado Livre", href: "/marketplaces/mercado-livre", icon: Package },
       { label: "Shopee", href: "/marketplaces/shopee", icon: ShoppingCart },
+      { label: "Amazon", href: "/marketplaces/amazon", icon: Package },
+      { label: "Magalu", href: "/marketplaces/magalu", icon: ShoppingCart },
+      { label: "Shein", href: "/marketplaces/shein", icon: ShoppingCart },
+      { label: "TikTok Shop", href: "/marketplaces/tiktok-shop", icon: Zap },
       { label: "Contas Conectadas", href: "/marketplaces/accounts", icon: Handshake },
       { label: "Sincronizações", href: "/marketplaces/sync", icon: RefreshCw },
       { label: "Webhooks", href: "/marketplaces/webhooks", icon: Webhook },
+    ],
+  },
+  {
+    id: "vendas-fabrica",
+    label: "Vendas & Catálogo",
+    icon: Handshake,
+    items: [
+      { label: "Representantes", href: "/vendas/representantes", icon: Users },
+      { label: "Catálogo Digital", href: "/vendas/catalogo", icon: BookOpen },
+      { label: "Pedidos Representante", href: "/vendas/pedidos-representante", icon: ClipboardList },
+    ],
+  },
+  {
+    id: "fabrica-calcado",
+    label: "Fábrica de Calçado",
+    icon: Factory,
+    items: [
+      { label: "Dashboard Fábrica", href: "/fabrica/dashboard", icon: LayoutDashboard },
+      { label: "Modelos & Ficha", href: "/fabrica/modelos", icon: Layers },
+      { label: "BOM por Grade", href: "/fabrica/bom", icon: ClipboardList },
+      { label: "PCP (Mapa)", href: "/fabrica/pcp", icon: CalendarDays },
+      { label: "Ordens / Talões", href: "/fabrica/ordens", icon: FileText },
+      { label: "Bancas de Pesponto", href: "/fabrica/bancas", icon: Handshake },
+      { label: "Remessas Banca", href: "/fabrica/banca/remessas", icon: Truck },
+      { label: "Saldo nas Bancas", href: "/fabrica/banca/saldo", icon: CircleDollarSign },
+      { label: "Apontamento (QR)", href: "/fabrica/apontamento", icon: QrCode },
+      { label: "Qualidade (AQL)", href: "/fabrica/qualidade", icon: ClipboardCheck },
+      { label: "Custeio Real", href: "/fabrica/custeio", icon: Calculator },
+      { label: "Estoque por Par", href: "/fabrica/estoque", icon: Package },
     ],
   },
   {
@@ -177,7 +221,13 @@ const navGroups: NavGroup[] = [
       { label: "Estoque", href: "/stock", icon: Package },
       { label: "Compras", href: "/purchases", icon: ClipboardList },
       { label: "Vendas", href: "/sales", icon: ShoppingCart },
+      { label: "PDV (Frente de Caixa)", href: "/pdv", icon: CreditCard },
       { label: "Financeiro", href: "/finance", icon: CreditCard },
+      { label: "Boletos", href: "/boletos", icon: Barcode },
+      { label: "Contas a Receber", href: "/financeiro/contas-receber", icon: CircleDollarSign },
+      { label: "Contas a Pagar", href: "/financeiro/contas-pagar", icon: CreditCard },
+      { label: "Fluxo de Caixa", href: "/financeiro/fluxo-caixa", icon: Activity },
+      { label: "DRE", href: "/financeiro/dre", icon: BarChart2 },
       { label: "Automação", href: "/automation", icon: Zap },
     ],
   },
@@ -186,6 +236,8 @@ const navGroups: NavGroup[] = [
     label: "Contabilidade",
     icon: BarChart2,
     items: [
+      { label: "Portal do Contador", href: "/portal-contador", icon: Building2 },
+      { label: "Meu Contador", href: "/accountant/my-accountant", icon: Handshake },
       { label: "Dashboard Contador", href: "/accountant", icon: BarChart2 },
       { label: "Documentos Fiscais", href: "/accountant/documents", icon: FileText },
       { label: "Ranking de Risco", href: "/accountant/risk-ranking", icon: Shield },
@@ -213,6 +265,93 @@ const SINGLE_ITEM_GROUPS = new Set(["dashboard"]);
 const ALL_NAV_ITEMS = navGroups.flatMap((group) => group.items);
 
 const OPEN_GROUP_KEY = "ns-sidebar-open-group";
+
+export function isNavItemActive(pathname: string | null, href: string): boolean {
+  if (!pathname) return false;
+  if (href === "/monthly-closing") {
+    return (
+      pathname === "/monthly-closing" ||
+      pathname === "/reports/monthly-closing" ||
+      pathname === "/fechamento-fiscal" ||
+      pathname.startsWith("/monthly-closing/") ||
+      pathname.startsWith("/reports/monthly-closing/") ||
+      pathname.startsWith("/fechamento-fiscal/")
+    );
+  }
+  if (href === "/marketplaces") {
+    return pathname === "/marketplaces";
+  }
+  return pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));
+}
+
+export const BREADCRUMB_LABELS: Record<string, string> = {
+  documents: "Documentos",
+  incoming: "NF-e Entrada",
+  outgoing: "NF-e Saída",
+  alerts: "Alertas",
+  settings: "Configurações",
+  subscription: "Planos e assinatura",
+  fiscal: "Fiscal",
+  integrations: "Integrações",
+  reports: "Relatórios",
+  accounting: "Contábil",
+  "monthly-closing": "Fechamento Fiscal",
+  "fechamento-fiscal": "Fechamento Fiscal",
+  companies: "Empresas",
+  customers: "Clientes",
+  clients: "Clientes",
+  products: "Produtos",
+  services: "Serviços",
+  users: "Usuários",
+  certificate: "Certificado",
+  manifestations: "Manifestação",
+  sync: "Sincronização",
+  boletos: "Boletos",
+  financeiro: "Financeiro",
+  "contas-receber": "Contas a Receber",
+  "contas-pagar": "Contas a Pagar",
+  "fluxo-caixa": "Fluxo de Caixa",
+  dre: "DRE",
+  pdv: "PDV",
+  amazon: "Amazon",
+  magalu: "Magalu",
+  shein: "Shein",
+  "tiktok-shop": "TikTok Shop",
+  "portal-contador": "Portal do Contador",
+  dashboard: "Dashboard",
+  empresas: "Empresas",
+  fabrica: "Fábrica de Calçado",
+  modelos: "Modelos & Ficha",
+  ficha: "Ficha Técnica",
+  bom: "BOM por Grade",
+  pcp: "PCP (Mapa)",
+  ordens: "Ordens / Talões",
+  bancas: "Bancas de Pesponto",
+  banca: "Banca de Pesponto",
+  remessas: "Remessas Banca",
+  saldo: "Saldo nas Bancas",
+  apontamento: "Apontamento (QR)",
+  qualidade: "Qualidade (AQL)",
+  custeio: "Custeio Real",
+  estoque: "Estoque por Par",
+  modelo: "Comparação por Modelo",
+  vendas: "Vendas & Catálogo",
+  representantes: "Representantes",
+  catalogo: "Catálogo Digital",
+  "pedidos-representante": "Pedidos Representante",
+  marketplaces: "Marketplaces",
+  pedidos: "Pedidos",
+  "nota-lote": "NF-e em Lote",
+  devolucoes: "Devoluções",
+  novo: "Novo",
+  edit: "Editar",
+  new: "Novo",
+};
+
+export function resolveBreadcrumbLabel(segment: string, href?: string): string {
+  const item = href ? ALL_NAV_ITEMS.find((navItem) => navItem.href === href) : undefined;
+  return item?.label ?? BREADCRUMB_LABELS[segment] ?? formatSegment(segment);
+}
 
 function SidebarContent({
   onNavigate,
@@ -247,7 +386,7 @@ function SidebarContent({
     for (const group of navGroups) {
       if (SINGLE_ITEM_GROUPS.has(group.id)) continue;
       for (const item of group.items) {
-        if (pathname === item.href || (item.href !== "/dashboard" && pathname?.startsWith(`${item.href}/`))) {
+        if (isNavItemActive(pathname, item.href)) {
           setOpenGroup((prev) => (prev === group.id ? prev : group.id));
           return;
         }
@@ -276,17 +415,18 @@ function SidebarContent({
                 : item.href === "/alerts"
                   ? alertCount
                   : item.badge;
-            const isActive =
-              pathname === item.href ||
-              (item.href !== "/dashboard" && pathname?.startsWith(`${item.href}/`));
+            const isActive = isNavItemActive(pathname, item.href);
             const Icon = item.icon;
             return (
               <Link
                 key={group.id}
                 href={item.href}
-                onClick={onNavigate}
+                onClick={(event) => {
+                  (event.currentTarget as HTMLAnchorElement).blur();
+                  onNavigate?.();
+                }}
                 className={cn(
-                  "flex h-10 items-center gap-3 rounded-xl px-3 text-[12px] font-bold transition",
+                  "flex h-10 items-center gap-3 rounded-xl px-3 text-[12px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/20",
                   isActive
                     ? "bg-lime text-ink shadow-sm"
                     : "text-subtle hover:bg-surface hover:text-ink",
@@ -308,11 +448,7 @@ function SidebarContent({
             );
           }
 
-          const hasActiveChild = visibleItems.some(
-            (item) =>
-              pathname === item.href ||
-              (item.href !== "/dashboard" && pathname?.startsWith(`${item.href}/`)),
-          );
+          const hasActiveChild = visibleItems.some((item) => isNavItemActive(pathname, item.href));
 
           return (
             <div key={group.id} className="mt-1">
@@ -320,7 +456,7 @@ function SidebarContent({
                 type="button"
                 onClick={() => toggleGroup(group.id)}
                 className={cn(
-                  "flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[12px] font-bold transition",
+                  "flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[12px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/20",
                   hasActiveChild
                     ? "text-ink"
                     : "text-subtle hover:bg-surface hover:text-ink",
@@ -338,7 +474,7 @@ function SidebarContent({
               <div
                 className={cn(
                   "overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out",
-                  isOpen ? "max-h-[600px] opacity-100" : "max-h-0 opacity-0",
+                  isOpen ? "max-h-[600px] opacity-100" : "pointer-events-none max-h-0 opacity-0",
                 )}
               >
                 <div className="space-y-0.5 pb-1 pl-4">
@@ -349,17 +485,18 @@ function SidebarContent({
                         : item.href === "/alerts"
                           ? alertCount
                           : item.badge;
-                    const isActive =
-                      pathname === item.href ||
-                      (item.href !== "/dashboard" && pathname?.startsWith(`${item.href}/`));
+                    const isActive = isNavItemActive(pathname, item.href);
                     const Icon = item.icon;
                     return (
                       <Link
                         key={`${group.id}-${item.href}-${index}`}
                         href={item.href}
-                        onClick={onNavigate}
+                        onClick={(event) => {
+                          (event.currentTarget as HTMLAnchorElement).blur();
+                          onNavigate?.();
+                        }}
                         className={cn(
-                          "flex h-9 items-center gap-2.5 rounded-lg px-3 text-[11px] font-semibold transition",
+                          "flex h-9 items-center gap-2.5 rounded-lg px-3 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/20",
                           isActive
                             ? "bg-lime text-ink shadow-sm"
                             : "text-subtle hover:bg-surface hover:text-ink",
@@ -603,31 +740,147 @@ function Breadcrumbs() {
 
   if (segments.length === 0) return null;
 
+  const isDashboardRoot = segments.length === 1 && segments[0] === "dashboard";
+
   return (
     <div className="border-b border-line bg-white px-4 py-3 md:px-5">
       <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-        <Link href="/dashboard" className="text-subtle hover:text-ink">
-          Dashboard
-        </Link>
-        {segments.map((segment, index) => {
-          const href = `/${segments.slice(0, index + 1).join("/")}`;
-          const item = ALL_NAV_ITEMS.find((navItem) => navItem.href === href);
-          const isLast = index === segments.length - 1;
+        {isDashboardRoot ? (
+          <span className="text-ink">Dashboard</span>
+        ) : (
+          <Link href="/dashboard" className="text-subtle hover:text-ink">
+            Dashboard
+          </Link>
+        )}
+        {!isDashboardRoot &&
+          segments.map((segment, index) => {
+            const href = `/${segments.slice(0, index + 1).join("/")}`;
+            const label = resolveBreadcrumbLabel(segment, href);
+            const isLast = index === segments.length - 1;
 
-          return (
-            <span key={href} className="flex items-center gap-2">
-              <span className="text-subtle">/</span>
-              {isLast ? (
-                <span className="text-ink">{item?.label ?? formatSegment(segment)}</span>
-              ) : (
-                <Link href={href} className="text-subtle hover:text-ink">
-                  {item?.label ?? formatSegment(segment)}
-                </Link>
-              )}
-            </span>
-          );
-        })}
+            return (
+              <span key={href} className="flex items-center gap-2">
+                <span className="text-subtle">/</span>
+                {isLast ? (
+                  <span className="text-ink">{label}</span>
+                ) : (
+                  <Link href={href} className="text-subtle hover:text-ink">
+                    {label}
+                  </Link>
+                )}
+              </span>
+            );
+          })}
       </nav>
+    </div>
+  );
+}
+
+function BoletoLiquidationBanner({
+  companyId,
+  alerts,
+}: {
+  companyId?: string;
+  alerts: Awaited<ReturnType<typeof listAlerts>>["data"];
+}) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setDismissedIds([]);
+  }, [companyId]);
+
+  const markReadMutation = useMutation({
+    mutationFn: (alertId: string) => updateAlert(companyId!, alertId, "resolve"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["boleto-liquidation-alerts", companyId] });
+      queryClient.invalidateQueries({ queryKey: ["boleto-liquidation-alerts"] });
+      queryClient.invalidateQueries({ queryKey: ["alerts"] });
+      queryClient.invalidateQueries({ queryKey: ["companies"] });
+    },
+    onError: (error) => {
+      notify({
+        title: "Não foi possível marcar alerta como lido",
+        description: error instanceof Error ? error.message : undefined,
+        tone: "error",
+      });
+    },
+  });
+
+  const openBoletoAlerts = alerts.filter(
+    (alert) =>
+      alert.type === "boleto_liquidado" &&
+      !alert.readAt &&
+      alert.status !== "resolved" &&
+      !dismissedIds.includes(alert.id),
+  );
+
+  if (!companyId || openBoletoAlerts.length === 0) return null;
+
+  const latest = openBoletoAlerts[0];
+  const extraCount = openBoletoAlerts.length - 1;
+  const rawTitle = latest.title?.trim() || "";
+  const headline = rawTitle
+    ? /^boleto liquidado!/i.test(rawTitle)
+      ? rawTitle
+      : `Boleto liquidado! ${rawTitle}`
+    : "Boleto liquidado!";
+
+  return (
+    <div
+      role="status"
+      data-testid="boleto-liquidation-banner"
+      className="border-b border-emerald-200 bg-emerald-50 px-4 py-2.5 md:px-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5 text-xs text-emerald-950">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-emerald-600 text-white">
+            <CheckCircle2 className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-extrabold">{headline}</p>
+              {extraCount > 0 && (
+                <span className="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                  + {extraCount} {extraCount === 1 ? "alerta" : "alertas"}
+                </span>
+              )}
+            </div>
+            {latest.message && (
+              <p className="text-[11px] font-medium text-emerald-900">{latest.message}</p>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="lime" onClick={() => router.push("/boletos")}>
+            Ver boleto
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => router.push("/boletos?tab=receivables")}
+          >
+            Ver conta a receber
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={markReadMutation.isPending}
+            onClick={() => markReadMutation.mutate(latest.id)}
+          >
+            Marcar como lido
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setDismissedIds((prev) => [...prev, latest.id])}
+            aria-label="Fechar aviso"
+          >
+            Fechar
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -644,6 +897,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useCompanyContext();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [ready, setReady] = useState(true);
+  const resolvedCompanyId = activeCompanyId ?? activeCompany?.id ?? undefined;
+
+  const openAlertsQuery = useQuery({
+    queryKey: ["boleto-liquidation-alerts", resolvedCompanyId],
+    queryFn: () => listAlerts(resolvedCompanyId!, "open"),
+    enabled: Boolean(resolvedCompanyId),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -667,7 +930,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (!ready) return <div className="min-h-screen animate-pulse bg-canvas" />;
 
   const documentCount = activeCompany?._count?.fiscalDocuments || 0;
-  const alertCount = activeCompany?._count?.alerts || 0;
+  const openAlerts = openAlertsQuery.data?.data ?? [];
+  const alertCount = openAlertsQuery.data?.pagination?.total ?? openAlerts.length;
 
   function changeCompany(id: string) {
     selectCompany(id);
@@ -717,6 +981,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onLogout={signOut}
           />
           <Breadcrumbs />
+          <BoletoLiquidationBanner companyId={resolvedCompanyId} alerts={openAlerts} />
           <main className="px-4 pb-10 pt-4 md:px-5">{children}</main>
         </div>
       </div>

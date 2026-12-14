@@ -6,8 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { notify } from "@/components/toast-viewport";
-import { buscarCnpj, buscarCpf, createClient } from "@/lib/services/cliente-service";
-import { normalizeCnpj, normalizeCpf } from "@/lib/utils";
+import { lookupCnpj as lookupCnpjFiscal } from "@/lib/services/cnpj-service";
+import { buscarCnpj, buscarCpf, createClient, lookupViaCep } from "@/lib/services/cliente-service";
+import { isValidCnpj, isValidCpf, maskCep, normalizeCnpj, normalizeCpf } from "@/lib/utils";
 import type React from "react";
 
 type FormState = Record<string, unknown>;
@@ -15,11 +16,33 @@ type FormState = Record<string, unknown>;
 export function ClientForm({ companyId }: { companyId?: string }) {
   const [tab, setTab] = useState<"PJ" | "PF">("PJ");
   const [loadingLookup, setLoadingLookup] = useState(false);
+  const [loadingCep, setLoadingCep] = useState(false);
   const [autoFilled, setAutoFilled] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState<FormState>({ tipoPessoa: "PJ", companyId });
 
   const lookupCnpj = useMutation({
-    mutationFn: (cnpj: string) => buscarCnpj(cnpj),
+    mutationFn: async (cnpj: string) => {
+      const [fiscal, client] = await Promise.allSettled([
+        lookupCnpjFiscal(cnpj),
+        buscarCnpj(cnpj),
+      ]);
+      const fiscalData = fiscal.status === "fulfilled" ? fiscal.value : null;
+      const clientData = client.status === "fulfilled" ? client.value : null;
+      if (!fiscalData && !clientData) {
+        throw new Error("CNPJ/CPF/CEP não encontrado. Verifique e preencha manualmente.");
+      }
+      return {
+        ...(clientData ?? {}),
+        cnpj: clientData?.cnpj || fiscalData?.empresa?.cnpj || cnpj,
+        razaoSocial: clientData?.razaoSocial || fiscalData?.empresa?.razaoSocial || "",
+        nomeFantasia: clientData?.nomeFantasia || fiscalData?.empresa?.nomeFantasia || "",
+        inscricaoEstadual: clientData?.inscricaoEstadual || fiscalData?.inscricaoEstadual?.numeroFormatado || "",
+        cnae: clientData?.cnae || fiscalData?.empresa?.cnaePrincipal?.codigoFormatado || "",
+        atividadeEconomica: clientData?.atividadeEconomica || fiscalData?.empresa?.cnaePrincipal?.descricao || "",
+        cidade: clientData?.cidade || fiscalData?.empresa?.cidade || "",
+        uf: clientData?.uf || fiscalData?.empresa?.uf || "",
+      };
+    },
     onMutate: () => setLoadingLookup(true),
     onSuccess: (data: unknown) => {
       setLoadingLookup(false);
@@ -91,12 +114,40 @@ export function ClientForm({ companyId }: { companyId?: string }) {
   function handleBuscarDocumento() {
     if (tab === "PJ") {
       const digits = normalizeCnpj((form.cnpj as string) || "");
-      if (digits.length !== 14) return notify({ title: "CNPJ inválido.", tone: "error" });
+      if (!isValidCnpj(digits)) return notify({ title: "CNPJ/CPF/CEP não encontrado. Verifique e preencha manualmente.", tone: "error" });
       lookupCnpj.mutate(digits);
     } else {
       const cpf = normalizeCpf((form.cpf as string) || "");
-      if (cpf.length !== 11) return notify({ title: "CPF inválido.", tone: "error" });
+      if (!isValidCpf(cpf)) return notify({ title: "CNPJ/CPF/CEP não encontrado. Verifique e preencha manualmente.", tone: "error" });
       lookupCpf.mutate(cpf);
+    }
+  }
+
+  async function handleBuscarCep() {
+    const cepDigits = String(form.cep || "").replace(/\D/g, "");
+    if (cepDigits.length !== 8) {
+      notify({ title: "CNPJ/CPF/CEP não encontrado. Verifique e preencha manualmente.", tone: "error" });
+      return;
+    }
+    setLoadingCep(true);
+    try {
+      const viaCep = await lookupViaCep(cepDigits);
+      if (!viaCep) {
+        notify({ title: "CNPJ/CPF/CEP não encontrado. Verifique e preencha manualmente.", tone: "error" });
+        return;
+      }
+      setForm((f) => ({
+        ...f,
+        cep: maskCep(viaCep.cep),
+        logradouro: viaCep.logradouro || f.logradouro,
+        bairro: viaCep.bairro || f.bairro,
+        complemento: viaCep.complemento || f.complemento,
+        cidade: viaCep.cidade || f.cidade,
+        uf: viaCep.uf || f.uf,
+      }));
+      notify({ title: "Dados encontrados e preenchidos.", tone: "success" });
+    } finally {
+      setLoadingCep(false);
     }
   }
 
@@ -125,7 +176,12 @@ export function ClientForm({ companyId }: { companyId?: string }) {
           <Input placeholder="Atividade Econômica" value={(form.atividadeEconomica as string) || ""} onChange={onChange("atividadeEconomica")} />
           <Input placeholder="Telefone" value={(form.telefone as string) || ""} onChange={onChange("telefone")} />
           <Input placeholder="E-mail" value={(form.email as string) || ""} onChange={onChange("email")} />
-          <Input placeholder="CEP" value={(form.cep as string) || ""} onChange={onChange("cep")} />
+          <div className="flex gap-2">
+            <Input placeholder="CEP" value={(form.cep as string) || ""} onChange={onChange("cep")} />
+            <Button type="button" variant="outline" onClick={handleBuscarCep} disabled={loadingCep}>
+              {loadingCep ? "Buscando..." : "Buscar CEP"}
+            </Button>
+          </div>
           <Input placeholder="Logradouro" value={(form.logradouro as string) || ""} onChange={onChange("logradouro")} />
           <Input placeholder="Número" value={(form.numero as string) || ""} onChange={onChange("numero")} />
           <Input placeholder="Complemento" value={(form.complemento as string) || ""} onChange={onChange("complemento")} />
@@ -150,7 +206,12 @@ export function ClientForm({ companyId }: { companyId?: string }) {
           <Input placeholder="Data de Nascimento" value={(form.dataNascimento as string) || ""} onChange={onChange("dataNascimento")} />
           <Input placeholder="Telefone" value={(form.telefone as string) || ""} onChange={onChange("telefone")} />
           <Input placeholder="E-mail" value={(form.email as string) || ""} onChange={onChange("email")} />
-          <Input placeholder="CEP" value={(form.cep as string) || ""} onChange={onChange("cep")} />
+          <div className="flex gap-2">
+            <Input placeholder="CEP" value={(form.cep as string) || ""} onChange={onChange("cep")} />
+            <Button type="button" variant="outline" onClick={handleBuscarCep} disabled={loadingCep}>
+              {loadingCep ? "Buscando..." : "Buscar CEP"}
+            </Button>
+          </div>
           <Input placeholder="Logradouro" value={(form.logradouro as string) || ""} onChange={onChange("logradouro")} />
           <Input placeholder="Número" value={(form.numero as string) || ""} onChange={onChange("numero")} />
           <Input placeholder="Complemento" value={(form.complemento as string) || ""} onChange={onChange("complemento")} />

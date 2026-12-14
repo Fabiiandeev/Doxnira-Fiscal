@@ -1,9 +1,7 @@
-﻿import { safeParseStorage, setStorage } from "@/lib/safe-storage";
-import type { FiscalScoreData, FiscalScoreItem, RiskLevel } from "@/lib/fiscal-types";
+﻿import type { FiscalScoreData } from "@/lib/fiscal-types";
+import { getFiscalAiOverview } from "./fiscal-ai-overview-service";
 
-const STORAGE_KEY = "ns-fiscal-score";
-
-type ScoreFactor = {
+export type ScoreFactor = {
   id: string;
   label: string;
   weight: number;
@@ -20,96 +18,71 @@ const emptyScoreData: FiscalScoreData = {
   closingScore: 0,
   closingPeriod: "",
   items: [
-    { id: "sc-1", label: "Empresa configurada", status: "ERROR", weight: 20, details: "Configure os dados da empresa" },
-    { id: "sc-2", label: "Certificado digital", status: "ERROR", weight: 20, details: "Cadastre um certificado digital A1" },
-    { id: "sc-3", label: "Clientes cadastrados", status: "ERROR", weight: 15, details: "Cadastre clientes para iniciar" },
-    { id: "sc-4", label: "Produtos classificados", status: "ERROR", weight: 15, details: "Cadastre produtos com NCM" },
-    { id: "sc-5", label: "Documentos fiscais", status: "ERROR", weight: 20, details: "Importe XMLs de documentos fiscais" },
-    { id: "sc-6", label: "Fechamento fiscal", status: "ERROR", weight: 10, details: "Realize o fechamento fiscal" },
+    { id: "xml-compliance", label: "Conformidade XML", status: "WARNING", weight: 25, details: "Selecione uma empresa para analisar." },
+    { id: "sefaz-rejections", label: "Rejeições SEFAZ", status: "WARNING", weight: 25, details: "Nenhuma empresa selecionada." },
+    { id: "digital-certificate", label: "Certificado Digital", status: "ERROR", weight: 20, details: "Cadastre um certificado digital A1." },
+    { id: "monthly-closing", label: "Fechamento Mensal", status: "WARNING", weight: 15, details: "Realize o fechamento fiscal mensal." },
+    { id: "ncm-catalog", label: "Cadastro NCM", status: "WARNING", weight: 15, details: "Classifique os produtos com NCM válido." },
   ],
   evolution: [],
   positivePoints: [],
-  risks: ["Nenhum dado fiscal configurado"],
-  criticalPendencies: [
-    "Configurar dados da empresa",
-    "Cadastrar certificado digital",
-    "Cadastrar clientes",
-    "Classificar produtos com NCM",
-    "Importar documentos fiscais (XMLs)",
-    "Realizar fechamento fiscal",
-  ],
-  recommendedActions: [
-    "Cadastre ou selecione uma empresa",
-    "Importe um certificado digital A1",
-    "Importe XMLs de notas fiscais",
-    "Cadastre produtos e clientes",
-  ],
+  risks: ["Selecione uma empresa para calcular o score fiscal real."],
+  criticalPendencies: [],
+  recommendedActions: ["Selecione uma empresa ativa no cabeçalho."],
 };
 
-function getStored(): FiscalScoreData {
-  return safeParseStorage<FiscalScoreData>(STORAGE_KEY, emptyScoreData);
-}
-
-function setStored(data: FiscalScoreData) {
-  setStorage(STORAGE_KEY, data);
-}
-
-function calculateScoreFromItems(items: FiscalScoreItem[]): { totalPoints: number; factors: ScoreFactor[] } {
-  const factors: ScoreFactor[] = items.map(item => {
-    const maxPoints = item.weight * 10;
-    let earnedPoints: number;
-    if (item.status === "OK") earnedPoints = maxPoints;
-    else if (item.status === "WARNING") earnedPoints = Math.round(maxPoints * 0.6);
-    else earnedPoints = Math.round(maxPoints * 0.2);
-
-    return {
-      id: item.id,
-      label: item.label,
-      weight: item.weight,
-      maxPoints,
-      earnedPoints,
-      status: item.status,
-      details: item.details ?? "",
-      reason: item.status === "ERROR" ? "Correcao urgente necessaria" : item.status === "WARNING" ? "Atencao recomendada" : undefined,
-    };
-  });
-
-  const totalPoints = factors.reduce((sum, f) => sum + f.earnedPoints, 0);
-  return { totalPoints, factors };
-}
-
-function getRiskLevel(score: number): RiskLevel {
-  if (score >= 800) return "LOW";
-  if (score >= 600) return "MEDIUM";
-  if (score >= 400) return "HIGH";
-  return "CRITICAL";
-}
-
 export async function getFiscalScore(): Promise<FiscalScoreData> {
-  await new Promise(resolve => setTimeout(resolve, 300));
-  return getStored();
+  try {
+    const overview = await getFiscalAiOverview();
+    if (!overview) return emptyScoreData;
+
+    const { score } = overview;
+    return {
+      score: Math.round(score.value * 10),
+      riskLevel: score.riskLevel,
+      closingScore: score.closingScore,
+      closingPeriod: score.closingPeriod,
+      items: score.factors.map((f) => ({
+        id: f.id,
+        label: f.label,
+        status: f.status,
+        weight: f.weight,
+        details: f.details,
+      })),
+      evolution: [
+        {
+          period: score.closingPeriod || "Atual",
+          score: score.value,
+        },
+      ],
+      positivePoints: score.positivePoints,
+      risks: score.risks,
+      criticalPendencies: score.criticalPendencies,
+      recommendedActions: score.recommendedActions,
+    };
+  } catch {
+    return emptyScoreData;
+  }
 }
 
 export async function getScoreFactors(): Promise<ScoreFactor[]> {
-  const storedData = getStored();
-  const { factors } = calculateScoreFromItems(storedData.items);
-  return factors;
+  try {
+    const overview = await getFiscalAiOverview();
+    if (!overview) return [];
+    return overview.score.factors.map((f) => ({
+      ...f,
+      reason:
+        f.status === "ERROR"
+          ? "Correção urgente necessária"
+          : f.status === "WARNING"
+            ? "Atenção recomendada"
+            : undefined,
+    }));
+  } catch {
+    return [];
+  }
 }
 
 export async function recalculateScore(): Promise<FiscalScoreData> {
-  await new Promise(resolve => setTimeout(resolve, 500));
-  const data = getStored();
-  const { totalPoints } = calculateScoreFromItems(data.items);
-  const newScore = Math.round(totalPoints * 10);
-  const riskLevel = getRiskLevel(newScore);
-
-  const updated: FiscalScoreData = {
-    ...data,
-    score: newScore,
-    riskLevel,
-    closingScore: Math.max(0, Math.min(100, Math.round(totalPoints / 10))),
-  };
-
-  setStored(updated);
-  return updated;
+  return getFiscalScore();
 }
