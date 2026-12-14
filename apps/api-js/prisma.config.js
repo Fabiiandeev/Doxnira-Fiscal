@@ -8,15 +8,17 @@ if (process.env.NODE_ENV === "test") {
   enforceTestDatabaseEnvironment();
 } else {
   config();
+  config({ path: "../../.env.local" });
 }
 
 const args = process.argv.slice(2);
 const isNonDevMigrateCommand = args.includes("migrate") && !args.includes("dev");
 const isTestEnvironment = process.env.NODE_ENV === "test";
+const directDatabaseUrl = process.env.DIRECT_URL || process.env.DATABASE_URL_UNPOOLED;
 const datasourceUrl = isTestEnvironment
   ? process.env.DATABASE_URL_TEST
-  : isNonDevMigrateCommand && process.env.DIRECT_URL
-    ? process.env.DIRECT_URL
+  : isNonDevMigrateCommand && directDatabaseUrl
+    ? directDatabaseUrl
     : process.env.DATABASE_URL;
 
 export default defineConfig({
@@ -27,7 +29,7 @@ export default defineConfig({
   },
   datasource: {
     url: datasourceUrl,
-    directUrl: isTestEnvironment ? undefined : process.env.DIRECT_URL,
+    directUrl: isTestEnvironment ? undefined : directDatabaseUrl,
     shadowDatabaseUrl: isTestEnvironment || isNonDevMigrateCommand ? undefined : process.env.SHADOW_DATABASE_URL,
   },
 });
